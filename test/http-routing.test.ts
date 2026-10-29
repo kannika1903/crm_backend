@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { after, mock, test } from 'node:test';
+import { randomBytes, scryptSync } from 'node:crypto';
+
+// These tests replace the database boundary and never connect to PostgreSQL.
+process.env.NODE_ENV = 'test';
+process.env.DATABASE_URL ||= 'postgresql://unused:unused@127.0.0.1:1/unused';
+process.env.WEBSITE_LEAD_API_KEY = 'routing-test-key-'.repeat(3);
+const { db, hashPassword, verifyPassword } = await import('../src/database/db.js');
+let user = { id: 1, name: 'Administrator', email: 'admin@example.test', role: 'admin', access_profile: 'administrator' };
+mock.method(db, 'get', async (sql: string) => {
+  if (sql.includes('FROM sessions s JOIN users u')) return user;
+  if (sql.includes('COUNT(*) total FROM audit')) return { total: 0 };
+  if (sql.includes('FROM users u LEFT JOIN user_profiles')) return { ...user, phone: '', active_sessions: 1 };
+  if (sql.includes('FROM learning_files f JOIN learning_submissions')) return { name: 'sample.txt', content: Buffer.from('Example submission'), task_id: 3 };
+  if (sql.includes('FROM learning_tasks t JOIN users s') && sql.includes('WHERE t.id=?')) return { id: 3, student_id: 2, trainer_id: 4 };
+  if (sql === 'SELECT * FROM enrolments WHERE id=?') return { id: 1, student_id: 2, trainer_id: 4, progress: 35 };
+  return undefined;
+});
+mock.method(db, 'all', async () => []);
+mock.method(db, 'execute', async () => ({ changes: 1, id: 1 }));
+const { app } = await import('../src/app.js');
+const server = app.listen(0, '127.0.0.1');
+await new Promise<void>(resolve => server.once('listening', resolve));
+const address = server.address();
+assert.ok(address && typeof address !== 'string');
+const base = `http://127.0.0.1:${address.port}`;
+after(async () => {
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  mock.restoreAll();
+  await db.disconnect();
+});
+
+async function request(path: string, options: { method?: string; body?: unknown; authenticated?: boolean; headers?: Record<string, string> } = {}) {
+  const response = await fetch(base + path, {
+    method: options.method ?? 'GET',
+    headers: {
+      'content-type': 'application/json', 'x-crm-request': '1',
+      ...(options.authenticated === false ? {} : { cookie: 'crm_session=test-session' }),
+      ...options.headers,
+    },
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+test('feature routers preserve the HTTP contract after reorganization', async t => {
+  await t.test('current and legacy password hashes accept only the correct password', () => {
+    const password = 'CompatibilityTest@2026';
+    const saltHex = randomBytes(16).toString('hex');
+    const legacyHash = `${saltHex}:${scryptSync(password, saltHex, 64).toString('hex')}`;
+    for (const encoded of [hashPassword(password), legacyHash]) {
+      assert.equal(verifyPassword(password, encoded), true);
+      assert.equal(verifyPassword('wrong-password', encoded), false);
+    }
+    assert.equal(verifyPassword(password, 'invalid'), false);
+  });
+  await t.test('health stays public and private APIs require authentication', async () => {
+    assert.deepEqual(await request('/api/health', { authenticated: false }), { status: 200, body: { status: 'ok' } });
+    assert.equal((await request('/api/workspace', { authenticated: false })).status, 401);
+  });
+  await t.test('mutation origin checks run before authentication and feature routes', async () => {
+    assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false, headers: { origin: 'https://foreign.example' } })).status, 403);
+  });
+  await t.test('login validation and failed sign-ins preserve error responses', async () => {
+    assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false })).status, 400);
+    const result = await request('/api/login', { method: 'POST', body: { email: 'missing@example.test', password: 'invalid-password' }, authenticated: false });
+    assert.equal(result.status, 401);
+    assert.equal(result.body.error, 'Email or password is incorrect.');
+  });
+  await t.test('authenticated read routes reach every dashboard service', async () => {
+    for (const path of ['/api/me', '/api/workspace', '/api/profile', '/api/crm/workspace', '/api/learning', '/api/audit']) {
+      assert.equal((await request(path)).status, 200, path);
+    }
+    assert.equal((await request('/api/me')).body.id, user.id);
+    assert.deepEqual((await request('/api/crm/workspace')).body.contacts, []);
+    assert.deepEqual((await request('/api/learning')).body.tasks, []);
+  });
+  await t.test('feature mutations still validate input and record visibility', async () => {
+    const cases: Array<[string, string, number, unknown]> = [
+      ['/api/leads', 'POST', 400, {}],
+      ['/api/leads/999/notes', 'POST', 404, { body: 'Note' }],
+      ['/api/leads/999/enrol', 'POST', 404, {}],
+      ['/api/enrolments/invalid', 'PATCH', 403, {}],
+      ['/api/payments', 'POST', 400, {}],
+      ['/api/users', 'POST', 400, {}],
+      ['/api/users/1/password', 'POST', 403, {}],
+      ['/api/courses', 'POST', 400, {}],
+      ['/api/profile', 'PATCH', 400, {}],
+      ['/api/crm/accounts', 'POST', 400, {}],
+      ['/api/crm/contacts', 'POST', 400, {}],
+      ['/api/crm/deals', 'POST', 400, {}],
+      ['/api/crm/activities', 'POST', 403, {}],
+      ['/api/learning/tasks', 'POST', 400, {}],
+      ['/api/password', 'POST', 403, {}],
+    ];
+    for (const [path, method, expected, body] of cases) {
+      const result = await request(path, { method, body });
+      assert.equal(result.status, expected, `${method} ${path}: ${JSON.stringify(result.body)}`);
+      assert.equal(typeof result.body.error, 'string');
+    }
+    assert.equal((await request('/api/audit?unknown=value')).status, 400);
+  });
+  await t.test('website integration keeps its separate credential checks', async () => {
+    const result = await request('/api/website/leads', { method: 'POST', body: {}, authenticated: false, headers: { 'x-crm-request': '' } });
+    assert.equal(result.status, 401);
+    assert.equal(result.body.error, 'Invalid website integration credentials.');
+  });
+  await t.test('attachment controllers preserve filenames, bytes, and download headers', async () => {
+    const response = await fetch(base + '/api/learning/files/1', { headers: { cookie: 'crm_session=test-session' } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-disposition') ?? '', /attachment; filename="?sample\.txt"?/);
+    assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(await response.text(), 'Example submission');
+  });
+  await t.test('counsellors can record payments but cannot change the course catalogue', async () => {
+    const previous = user;
+    try {
+      user = { ...user, role: 'counsellor', access_profile: 'counsellor' };
+      const workspace = (await request('/api/workspace')).body;
+      assert.ok(workspace.access.modules.includes('catalogue'));
+      assert.ok(workspace.access.modules.includes('fees'));
+      assert.equal((await request('/api/payments', { method: 'POST', body: {} })).status, 400);
+      assert.equal((await request('/api/courses', { method: 'POST', body: {} })).status, 403);
+      user = { ...user, access_profile: 'marketing' };
+      assert.equal((await request('/api/payments', { method: 'POST', body: {} })).status, 403);
+    } finally { user = previous; }
+  });
+  await t.test('course tracking writes require the assigned trainer and valid completion', async () => {
+    const previous=user;
+    try {
+      for(const [role,profile] of [['admin','administrator'],['counsellor','counsellor'],['student','student'],['admin','placement'],['admin','sales_manager']] as const) {
+        user={...previous,role:role!,access_profile:profile!};
+        assert.equal((await request('/api/enrolments/1',{method:'PATCH',body:{progress:60}})).status,403,profile);
+      }
+      user={...previous,id:5,role:'counsellor',access_profile:'trainer'};
+      assert.equal((await request('/api/enrolments/1',{method:'PATCH',body:{progress:60}})).status,404);
+      user={...user,id:4};
+      const workspace=(await request('/api/workspace')).body;
+      assert.ok(workspace.access.modules.includes('course_tracking'));
+      assert.ok(workspace.access.write.includes('course_tracking'));
+      for(const body of [{progress:101},{progress:-1},{progress:1.5},{progress:null},{progress:true},{progress:''},{progress:' '},{progress:60,placement:'Placed'}])
+        assert.equal((await request('/api/enrolments/1',{method:'PATCH',body})).status,400);
+    } finally {user=previous;}
+  });
+  await t.test('student permissions remain enforced across modules', async () => {
+    user = { ...user, role: 'student', access_profile: 'student' };
+    for (const path of ['/api/crm/workspace', '/api/audit']) assert.equal((await request(path)).status, 403, path);
+    assert.equal((await request('/api/users', { method: 'POST', body: {} })).status, 403);
+    assert.equal((await request('/api/learning')).status, 200);
+  });
+  await t.test('unknown API paths return the existing JSON error', async () => {
+    assert.equal((await request('/api/unknown')).status, 404);
+  });
+});

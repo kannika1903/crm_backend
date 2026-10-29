@@ -1,0 +1,55 @@
+// @ts-nocheck
+import * as repository from './enrolments.repository.js';
+import { initialPayment, saveInitialPayment } from '../payments/initial-payment.js';
+
+import { hashPassword, transaction } from '../../database/db.js';
+
+import { CLOSED_LEAD_STATUSES } from '../leads/lead-statuses.js';
+
+import { fail, str, integer, choice, email, date } from '../../shared/validation.js';
+import { ownedLead } from '../../shared/records.service.js';
+
+import { recordAudit as audit } from '../audit/audit.service.js';
+
+export async function enrolLead(input) {
+    const lead = await ownedLead(input);
+    const b = input.body;
+    if (CLOSED_LEAD_STATUSES.includes(lead.status) || lead.converted_at)
+        fail(409, 'Only active, unconverted leads can be enrolled.');
+    const batch = str(b.batch, 'Batch', 100), start = date(b.start_date, 'Start date'), fee = integer(b.total_fee, 'Total fee');
+    const payment = initialPayment(b, fee, input.user);
+    const password = str(b.password, 'Student temporary password');
+    if (password.length < 12)
+        fail(400, 'Student password must contain at least 12 characters.');
+    const id = await transaction(async () => {
+        let student = (await repository.findExistingUser(lead.email));
+        if (student)
+            fail(409, 'An account with this email already exists. Contact the administrator.');
+        const result = (await repository.insertStudent(lead.name, lead.email, hashPassword(password)));
+        const enrolment = (await repository.insertEnrolment(Number(result.id), lead.id, lead.course_id, lead.counsellor_id, batch, start, fee));
+        await saveInitialPayment(Number(enrolment.id), payment, input.user);
+        (await repository.markLeadConverted(lead.id));
+        await audit(input.user, 'Student enrolled', 'enrolment', Number(enrolment.id));
+        await audit(input.user, 'Lead updated to Enrolled', 'lead', lead.id, { before: lead });
+        return Number(enrolment.id);
+    });
+    return { id };
+}
+export async function updateEnrolment(input) {
+    if (input.user.access_profile !== 'trainer')
+        fail(403, 'Only the assigned trainer can update course progress.');
+    const id = integer(input.params.id, 'Enrolment');
+    const before = (await repository.findEnrolment(id));
+    if (!before || before.trainer_id !== input.user.id)
+        fail(404, 'Assigned enrolment not found.');
+    if (!input.body || Array.isArray(input.body) || Object.keys(input.body).some(key => key !== 'progress') ||
+        !['number', 'string'].includes(typeof input.body.progress) || String(input.body.progress).trim() === '')
+        fail(400, 'Provide only course completion progress.');
+    const progress = integer(input.body.progress, 'Progress', 0, 100);
+    await transaction(async () => {
+        const result = await repository.updateCourseProgress(progress, id, input.user.id);
+        if (!result.changes) fail(409, 'Trainer assignment changed. Refresh and try again.');
+        await audit(input.user, 'Course progress updated', 'enrolment', id, { before });
+    });
+    return { ok: true };
+}
