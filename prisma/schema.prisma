@@ -1,0 +1,461 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                            Int                  @id @default(autoincrement())
+  name                          String
+  email                         String               @unique
+  password                      String
+  role                          String
+  active                        Int                  @default(1)
+  access_profile                String               @default("")
+  sessions                      Session[]
+  profile                       UserProfile?
+  leads                         Lead[]               @relation("LeadOwner")
+  notes                         Note[]
+  enrolments                    Enrolment[]          @relation("EnrolmentStudent")
+  counselled                    Enrolment[]          @relation("EnrolmentCounsellor")
+  trained                       Enrolment[]          @relation("EnrolmentTrainer")
+  payments                      Payment[]            @relation("PaymentRecorder")
+  audit_events                  Audit[]              @relation("AuditActor")
+  accounts                      CrmAccount[]         @relation("AccountOwner")
+  contacts                      CrmContact[]         @relation("ContactOwner")
+  deals                         CrmDeal[]            @relation("DealOwner")
+  activities                    CrmActivity[]        @relation("ActivityOwner")
+  crm_notes                     CrmNote[]
+  learning_tasks_as_student     LearningTask[]       @relation("LearningStudent")
+  learning_tasks_as_trainer     LearningTask[]       @relation("LearningTrainer")
+  learning_submissions_reviewed LearningSubmission[] @relation("SubmissionReviewer")
+  learning_events               LearningEvent[]
+  sent_learning_messages        LearningMessage[]    @relation("MessageSender")
+  received_learning_messages    LearningMessage[]    @relation("MessageStudent")
+  sent_message_replies          LearningMessageReply[] @relation("ReplyAuthor")
+  received_message_replies      LearningMessageReply[] @relation("ReplyRecipient")
+
+  @@map("users")
+}
+
+model Session {
+  token   String @id
+  user_id Int
+  expires BigInt
+  user    User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("sessions")
+}
+
+model UserProfile {
+  user_id           Int    @id
+  phone             String @default("")
+  headline          String @default("")
+  city              String @default("")
+  country           String @default("")
+  organization      String @default("")
+  qualification     String @default("")
+  skills            String @default("")
+  bio               String @default("")
+  linkedin_url      String @default("")
+  current_address   String @default("")
+  permanent_address String @default("")
+  updated_at        String @default(dbgenerated("CURRENT_TIMESTAMP"))
+  user              User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model Course {
+  id         Int         @id @default(autoincrement())
+  name       String      @unique
+  category   String
+  duration   String
+  fee        Int
+  leads      Lead[]
+  enrolments Enrolment[]
+
+  @@map("courses")
+}
+
+model Lead {
+  id                  Int                 @id @default(autoincrement())
+  name                String
+  email               String              @unique
+  phone               String
+  course_id           Int
+  counsellor_id       Int
+  source              String
+  mode                String
+  status              String              @default("Not contacted")
+  follow_up           String?
+  created_at          String              @default(dbgenerated("CURRENT_TIMESTAMP"))
+  company             String              @default("")
+  designation         String              @default("")
+  website             String              @default("")
+  industry            String              @default("")
+  current_address     String              @default("")
+  permanent_address   String              @default("")
+  mobile              String              @default("")
+  secondary_email     String              @default("")
+  rating              String              @default("")
+  street              String              @default("")
+  city                String              @default("")
+  state               String              @default("")
+  postal_code         String              @default("")
+  country             String              @default("")
+  description         String              @default("")
+  employee_count      Int?
+  annual_revenue      Float?
+  course              Course              @relation(fields: [course_id], references: [id])
+  counsellor          User                @relation("LeadOwner", fields: [counsellor_id], references: [id])
+  notes               Note[]
+  enrolment           Enrolment?
+  conversion          CrmConversion?
+  website_submissions WebsiteSubmission[]
+
+  @@map("leads")
+}
+
+model Note {
+  id         Int    @id @default(autoincrement())
+  lead_id    Int
+  author_id  Int
+  body       String
+  created_at String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  lead       Lead   @relation(fields: [lead_id], references: [id], onDelete: Cascade)
+  author     User   @relation(fields: [author_id], references: [id])
+
+  @@map("notes")
+}
+
+model Enrolment {
+  id             Int               @id @default(autoincrement())
+  student_id     Int
+  lead_id        Int?              @unique
+  course_id      Int
+  counsellor_id  Int
+  batch          String
+  start_date     String
+  total_fee      Int
+  progress       Int               @default(0)
+  placement      String            @default("Training")
+  created_at     String            @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  trainer_id     Int?
+  student        User              @relation("EnrolmentStudent", fields: [student_id], references: [id])
+  lead           Lead?             @relation(fields: [lead_id], references: [id])
+  course         Course            @relation(fields: [course_id], references: [id])
+  counsellor     User              @relation("EnrolmentCounsellor", fields: [counsellor_id], references: [id])
+  trainer        User?             @relation("EnrolmentTrainer", fields: [trainer_id], references: [id])
+  payments       Payment[]
+  crm_deal       CrmDealEnrolment?
+  learning_tasks LearningTask[]
+  learning_messages LearningMessage[]
+
+  @@map("enrolments")
+}
+
+model Payment {
+  id           Int       @id @default(autoincrement())
+  enrolment_id Int
+  amount       Int
+  method       String
+  reference    String    @unique
+  recorded_by  Int
+  created_at   String    @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
+  recorder     User      @relation("PaymentRecorder", fields: [recorded_by], references: [id])
+
+  @@map("payments")
+}
+
+model Audit {
+  id           Int    @id @default(autoincrement())
+  actor_id     Int?
+  action       String
+  entity       String
+  entity_id    Int
+  created_at   String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  actor_name   String
+  actor_role   String
+  record_label String @default("")
+  outcome      String @default("success")
+  details      String @default("{}")
+  actor        User?  @relation("AuditActor", fields: [actor_id], references: [id], onDelete: SetNull)
+
+  @@index([created_at(sort: Desc), id(sort: Desc)])
+  @@index([actor_id, id(sort: Desc)])
+  @@index([entity, entity_id, id(sort: Desc)])
+  @@map("audit")
+}
+
+model CrmAccount {
+  id         Int             @id @default(autoincrement())
+  name       String          @unique
+  website    String          @default("")
+  phone      String          @default("")
+  industry   String          @default("")
+  owner_id   Int
+  created_at String          @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  owner      User            @relation("AccountOwner", fields: [owner_id], references: [id])
+  contacts   CrmContact[]
+  deals      CrmDeal[]
+  conversion CrmConversion[]
+
+  @@map("crm_accounts")
+}
+
+model CrmContact {
+  id                Int             @id @default(autoincrement())
+  name              String
+  email             String          @unique
+  phone             String          @default("")
+  designation       String          @default("")
+  account_id        Int?
+  owner_id          Int
+  created_at        String          @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  current_address   String          @default("")
+  permanent_address String          @default("")
+  mobile            String          @default("")
+  secondary_email   String          @default("")
+  rating            String          @default("")
+  street            String          @default("")
+  city              String          @default("")
+  state             String          @default("")
+  postal_code       String          @default("")
+  country           String          @default("")
+  description       String          @default("")
+  account           CrmAccount?     @relation(fields: [account_id], references: [id])
+  owner             User            @relation("ContactOwner", fields: [owner_id], references: [id])
+  deals             CrmDeal[]
+  conversions       CrmConversion[]
+
+  @@index([owner_id])
+  @@map("crm_contacts")
+}
+
+model CrmDeal {
+  id           Int               @id @default(autoincrement())
+  name         String
+  contact_id   Int
+  account_id   Int?
+  owner_id     Int
+  amount       Int
+  closing_date String
+  stage        String
+  created_at   String            @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  updated_at   String            @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  contact      CrmContact        @relation(fields: [contact_id], references: [id])
+  account      CrmAccount?       @relation(fields: [account_id], references: [id])
+  owner        User              @relation("DealOwner", fields: [owner_id], references: [id])
+  conversion   CrmConversion?
+  enrolment    CrmDealEnrolment?
+
+  @@index([owner_id, stage])
+  @@map("crm_deals")
+}
+
+model CrmConversion {
+  lead_id      Int         @id
+  contact_id   Int
+  account_id   Int?
+  deal_id      Int?        @unique
+  converted_by Int?
+  created_at   String      @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  lead         Lead        @relation(fields: [lead_id], references: [id], onDelete: Cascade)
+  contact      CrmContact  @relation(fields: [contact_id], references: [id])
+  account      CrmAccount? @relation(fields: [account_id], references: [id])
+  deal         CrmDeal?    @relation(fields: [deal_id], references: [id])
+
+  @@map("crm_conversions")
+}
+
+model CrmActivity {
+  id                  Int                 @id @default(autoincrement())
+  type                String
+  subject             String
+  entity              String
+  entity_id           Int
+  owner_id            Int
+  due_at              String
+  status              String
+  priority            String
+  description         String              @default("")
+  created_at          String              @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  completed_at        String?
+  owner               User                @relation("ActivityOwner", fields: [owner_id], references: [id])
+  website_submissions WebsiteSubmission[]
+
+  @@index([owner_id, due_at])
+  @@index([entity, entity_id])
+  @@map("crm_activities")
+}
+
+model CrmNote {
+  id         Int    @id @default(autoincrement())
+  entity     String
+  entity_id  Int
+  author_id  Int
+  body       String
+  created_at String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  author     User   @relation(fields: [author_id], references: [id])
+
+  @@index([entity, entity_id])
+  @@map("crm_notes")
+}
+
+model CrmDealEnrolment {
+  deal_id      Int       @id
+  enrolment_id Int       @unique
+  deal         CrmDeal   @relation(fields: [deal_id], references: [id])
+  enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
+
+  @@map("crm_deal_enrolments")
+}
+
+model WebsiteSubmission {
+  submission_id String      @id
+  payload_hash  String
+  lead_id       Int
+  activity_id   Int
+  duplicate     Int
+  created_at    String      @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  lead          Lead        @relation(fields: [lead_id], references: [id])
+  activity      CrmActivity @relation(fields: [activity_id], references: [id])
+
+  @@map("website_submissions")
+}
+
+model WebsiteAssignment {
+  id            Int @id
+  last_owner_id Int
+
+  @@map("website_assignment")
+}
+
+model LearningTask {
+  id           Int                  @id @default(autoincrement())
+  enrolment_id Int
+  student_id   Int
+  trainer_id   Int
+  title        String
+  instructions String
+  assigned_on  String
+  due_date     String
+  priority     String
+  status       String               @default("Assigned")
+  revision     Int                  @default(1)
+  created_at   String               @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  updated_at   String               @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  enrolment    Enrolment            @relation(fields: [enrolment_id], references: [id])
+  student      User                 @relation("LearningStudent", fields: [student_id], references: [id])
+  trainer      User                 @relation("LearningTrainer", fields: [trainer_id], references: [id])
+  submissions  LearningSubmission[]
+  events       LearningEvent[]
+
+  @@index([student_id, due_date])
+  @@index([trainer_id, status, due_date])
+  @@map("learning_tasks")
+}
+
+model LearningSubmission {
+  id            Int            @id @default(autoincrement())
+  task_id       Int
+  version       Int
+  body          String         @default("")
+  url           String         @default("")
+  submitted_at  String         @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  review_status String         @default("Pending")
+  feedback      String         @default("")
+  score         Int?
+  reviewer_id   Int?
+  reviewed_at   String?
+  task          LearningTask   @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  reviewer      User?          @relation("SubmissionReviewer", fields: [reviewer_id], references: [id])
+  files         LearningFile[]
+
+  @@unique([task_id, version])
+  @@map("learning_submissions")
+}
+
+model LearningFile {
+  id            Int                @id @default(autoincrement())
+  submission_id Int
+  name          String
+  size          Int
+  content       Bytes
+  submission    LearningSubmission @relation(fields: [submission_id], references: [id], onDelete: Cascade)
+
+  @@map("learning_files")
+}
+
+model LearningEvent {
+  id         Int          @id @default(autoincrement())
+  task_id    Int
+  actor_id   Int
+  kind       String
+  created_at String       @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  task       LearningTask @relation(fields: [task_id], references: [id], onDelete: Cascade)
+  actor      User         @relation(fields: [actor_id], references: [id])
+
+  @@index([task_id, created_at])
+  @@map("learning_events")
+}
+
+model LearningMessage {
+  id           String    @id
+  enrolment_id Int
+  sender_id    Int
+  student_id   Int
+  subject      String
+  body         String
+  message_type String    @default("Notes")
+  leave_from   String?
+  leave_to     String?
+  files        LearningMessageFile[]
+  created_at   String    @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  read_at      String?
+  receipt_seen_at String?
+  student_notification_read_at String?
+  replies      LearningMessageReply[]
+  enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
+  sender       User      @relation("MessageSender", fields: [sender_id], references: [id])
+  student      User      @relation("MessageStudent", fields: [student_id], references: [id])
+
+  @@index([student_id, created_at])
+  @@index([sender_id, created_at])
+  @@map("learning_messages")
+}
+
+model LearningMessageFile {
+  id         String          @id
+  message_id String
+  name       String
+  size       Int
+  content    Bytes
+  message    LearningMessage @relation(fields: [message_id], references: [id], onDelete: Cascade)
+
+  @@index([message_id])
+  @@map("learning_message_files")
+}
+
+model LearningMessageReply {
+  id                   String @id
+  message_id           String
+  author_id            Int
+  recipient_id         Int
+  body                 String
+  created_at           String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  notification_read_at String?
+  message              LearningMessage @relation(fields:[message_id],references:[id],onDelete:Cascade)
+  author               User @relation("ReplyAuthor",fields:[author_id],references:[id])
+  recipient            User @relation("ReplyRecipient",fields:[recipient_id],references:[id])
+
+  @@index([message_id,created_at])
+  @@index([recipient_id,notification_read_at])
+  @@map("learning_message_replies")
+}

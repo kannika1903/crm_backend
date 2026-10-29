@@ -1,0 +1,23 @@
+// @ts-nocheck
+import * as repository from './payments.repository.js';
+
+import { transaction } from '../../database/db.js';
+
+import { fail, str, integer, choice } from '../../shared/validation.js';
+
+import { recordAudit as audit } from '../audit/audit.service.js';
+
+export async function recordPayment(input) {
+    const id = integer(input.body.enrolment_id, 'Enrolment'), amount = integer(input.body.amount, 'Amount');
+    const method = choice(input.body.method, ['UPI', 'Bank transfer', 'Card', 'Cash'], 'payment method'), reference = str(input.body.reference, 'Payment reference', 100);
+    await transaction(async () => {
+        const enrolment = (await repository.findEnrolmentBalance(id));
+        if (!enrolment)
+            fail(404, 'Enrolment not found.');
+        if (amount > enrolment.total_fee - enrolment.paid)
+            fail(400, 'Amount exceeds the outstanding balance.');
+        const p = (await repository.insertPayment(id, amount, method, reference, input.user.id));
+        await audit(input.user, 'Payment recorded', 'payment', Number(p.id));
+    });
+    return { ok: true };
+}
