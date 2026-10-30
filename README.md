@@ -51,6 +51,8 @@ below from `backend/`; production starts `dist/server.js` after compilation.
 
 ## Running the API
 
+For Supabase hosting, see [Supabase setup](docs/supabase.md).
+
 The backend uses PostgreSQL through Prisma. Configure `DATABASE_URL` in `.env` before
 running database commands. The application does not read or create a SQLite database.
 
