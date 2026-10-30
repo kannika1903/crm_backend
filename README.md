@@ -71,7 +71,8 @@ API: http://localhost:4000. Health: http://localhost:4000/api/health. The API do
 serve the frontend; run `frontend` separately.
 
 - `npm run build`: compile TypeScript into `dist`.
-- `npm run lint`: check backend TypeScript types without generating files (uses TypeScript, not ESLint).
+- `npm run lint`: run Oxlint correctness checks on `src`, `test`, and `scripts`. This works with the project's TypeScript 7 compiler and excludes generated output and browser data.
+- `npm run lint:fix`: apply safe automatic lint fixes, then report remaining findings.
 - `npm start`: run the compiled API.
 - `npm run prisma:validate`: validate the Prisma schema.
 - `npm run prisma:generate`: generate the Prisma client.

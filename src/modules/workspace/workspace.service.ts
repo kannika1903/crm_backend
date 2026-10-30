@@ -5,9 +5,6 @@ import { LEAD_SOURCES } from '../leads/lead-sources.js';
 import { LEAD_STATUSES } from '../leads/lead-statuses.js';
 import { ACCESS_PROFILES, accessView, allowed } from '../../middleware/access.js';
 
-import { course } from '../../shared/records.service.js';
-
-import { recordAudit as audit } from '../audit/audit.service.js';
 import { getProfile } from '../profile/profile.service.js';
 import { getCrmWorkspace } from '../crm/crm.service.js';
 import { learningWorkspace } from '../learning/learning.service.js';

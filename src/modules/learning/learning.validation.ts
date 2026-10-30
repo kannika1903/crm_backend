@@ -14,7 +14,7 @@ export function text(value, label, max, required = true) { if (typeof value !== 
 export function day(value) { const s = text(value, 'a valid date', 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !Number.isFinite(Date.parse(s)) || new Date(s).toISOString().slice(0, 10) !== s)
     fail(400, 'Enter a valid calendar date.'); return s; }
 export const MAX_BYTES = 10 * 1024 * 1024;
-export function attachments(value) {
+export function attachments(value, extensions = /[.](pdf|txt|md|csv|png|jpe?g|zip|docx|xlsx|pptx|py|js|ts|html|css|sql|ipynb)$/i) {
     if (value === undefined)
         return [];
     if (!Array.isArray(value) || value.length > 3)
@@ -24,7 +24,7 @@ export function attachments(value) {
         if (!f || typeof f !== 'object')
             fail(400, 'Invalid attachment.');
         const name = text(f.name, 'a file name', 150);
-        if (/[\\/\x00-\x1f]/.test(name) || !/[.](pdf|txt|md|csv|png|jpe?g|zip|docx|xlsx|pptx|py|js|ts|html|css|sql|ipynb)$/i.test(name))
+        if (name.includes('/') || name.includes('\\') || [...name].some(character => character.charCodeAt(0) < 32) || !extensions.test(name))
             fail(400, 'Use a supported document, image, archive, or source-code file.');
         if (typeof f.data !== 'string' || f.data.length > Math.ceil(MAX_BYTES / 3) * 4 || f.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(f.data))
             fail(400, 'Invalid file content.');

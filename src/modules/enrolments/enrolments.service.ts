@@ -6,7 +6,7 @@ import { hashPassword, transaction } from '../../database/db.js';
 
 import { CLOSED_LEAD_STATUSES } from '../leads/lead-statuses.js';
 
-import { fail, str, integer, choice, email, date } from '../../shared/validation.js';
+import { fail, str, integer, date } from '../../shared/validation.js';
 import { ownedLead } from '../../shared/records.service.js';
 
 import { recordAudit as audit } from '../audit/audit.service.js';

@@ -14,24 +14,20 @@ export async function updateProfile(input) {
     const body = input.body;
     if (!body || Array.isArray(body) || typeof body !== 'object' || !Object.keys(body).length || Object.keys(body).some(key => !Object.hasOwn(limits, key))) {
         throw new HttpError(400, 'Submit only editable profile fields.');
-        return;
     }
     const before = await getProfile(input.user.id), updated = { ...before };
     for (const [key, value] of Object.entries(body)) {
         if (typeof value !== 'string' || value.length > limits[key]) {
             throw new HttpError(400, `${key.replaceAll('_', ' ')} must be text of at most ${limits[key]} characters.`);
-            return;
         }
         updated[key] = value.trim();
     }
     if (!updated.name) {
         throw new HttpError(400, 'Full name is required.');
-        return;
     }
     const phone = String(updated.phone);
     if (phone && (!/^\+?[\d\s().-]{7,25}$/.test(phone) || phone.replace(/\D/g, '').length < 7 || phone.replace(/\D/g, '').length > 15)) {
         throw new HttpError(400, 'Enter a valid phone number with 7 to 15 digits.');
-        return;
     }
     if (updated.linkedin_url) {
         try {
@@ -42,7 +38,6 @@ export async function updateProfile(input) {
         }
         catch {
             throw new HttpError(400, 'Enter an HTTPS LinkedIn profile URL, or leave it blank.');
-            return;
         }
     }
     await transaction(async () => {

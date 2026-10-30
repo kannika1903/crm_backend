@@ -22,6 +22,7 @@ export const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: { directives: { 'script-src': ["'self'"], 'style-src': ["'self'"], 'img-src': ["'self'", 'data:'] } } }));
 app.use('/api/learning/tasks/:id/submissions', express.json({ limit: '15mb' }));
+app.use('/api/learning/messages', express.json({ limit: '15mb' }));
 app.use(express.json({ limit: '32kb' }));
 app.get('/', (_req, res) => { res.json({ service: 'Vell Infotech CRM API', frontend: 'http://localhost:5173', health: '/api/health' }); });
 app.get('/api/health', (_req, res) => { res.set('Cache-Control', 'no-store').json({ status: 'ok' }); });

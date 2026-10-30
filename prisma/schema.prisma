@@ -33,6 +33,10 @@ model User {
   learning_tasks_as_trainer     LearningTask[]       @relation("LearningTrainer")
   learning_submissions_reviewed LearningSubmission[] @relation("SubmissionReviewer")
   learning_events               LearningEvent[]
+  sent_learning_messages        LearningMessage[]    @relation("MessageSender")
+  received_learning_messages    LearningMessage[]    @relation("MessageStudent")
+  sent_message_replies          LearningMessageReply[] @relation("ReplyAuthor")
+  received_message_replies      LearningMessageReply[] @relation("ReplyRecipient")
 
   @@map("users")
 }
@@ -150,6 +154,7 @@ model Enrolment {
   payments       Payment[]
   crm_deal       CrmDealEnrolment?
   learning_tasks LearningTask[]
+  learning_messages LearningMessage[]
 
   @@map("enrolments")
 }
@@ -399,4 +404,58 @@ model LearningEvent {
 
   @@index([task_id, created_at])
   @@map("learning_events")
+}
+
+model LearningMessage {
+  id           String    @id
+  enrolment_id Int
+  sender_id    Int
+  student_id   Int
+  subject      String
+  body         String
+  message_type String    @default("Notes")
+  leave_from   String?
+  leave_to     String?
+  files        LearningMessageFile[]
+  created_at   String    @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  read_at      String?
+  receipt_seen_at String?
+  student_notification_read_at String?
+  replies      LearningMessageReply[]
+  enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
+  sender       User      @relation("MessageSender", fields: [sender_id], references: [id])
+  student      User      @relation("MessageStudent", fields: [student_id], references: [id])
+
+  @@index([student_id, created_at])
+  @@index([sender_id, created_at])
+  @@map("learning_messages")
+}
+
+model LearningMessageFile {
+  id         String          @id
+  message_id String
+  name       String
+  size       Int
+  content    Bytes
+  message    LearningMessage @relation(fields: [message_id], references: [id], onDelete: Cascade)
+
+  @@index([message_id])
+  @@map("learning_message_files")
+}
+
+model LearningMessageReply {
+  id                   String @id
+  message_id           String
+  author_id            Int
+  recipient_id         Int
+  body                 String
+  created_at           String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  notification_read_at String?
+  message              LearningMessage @relation(fields:[message_id],references:[id],onDelete:Cascade)
+  author               User @relation("ReplyAuthor",fields:[author_id],references:[id])
+  recipient            User @relation("ReplyRecipient",fields:[recipient_id],references:[id])
+
+  @@index([message_id,created_at])
+  @@index([recipient_id,notification_read_at])
+  @@map("learning_message_replies")
 }

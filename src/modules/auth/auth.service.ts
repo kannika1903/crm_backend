@@ -49,7 +49,7 @@ export async function logout(input) {
     });
     return { ok: true };
 }
-export async function password(input) {
+export async function password(_input) {
     throw new HttpError(403, 'Self-service password changes are disabled. Contact another administrator to reset your password.');
 }
 export async function sessionUser(token) {
