@@ -20,6 +20,6 @@ export function findEnrolment(...values: unknown[]) {
     return db.get('SELECT * FROM enrolments WHERE id=?', ...values);
 }
 
-export function updateProgressAndPlacement(...values: unknown[]) {
-    return db.execute('UPDATE enrolments SET progress=?,placement=? WHERE id=?', ...values);
+export function updateCourseProgress(...values: unknown[]) {
+    return db.execute('UPDATE enrolments SET progress=? WHERE id=? AND trainer_id=?', ...values);
 }

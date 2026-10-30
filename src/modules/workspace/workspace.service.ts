@@ -12,10 +12,11 @@ import { learningWorkspace } from '../learning/learning.service.js';
 export async function getWorkspace(input) {
     const { role, id } = input.user;
     const leads = role === 'student' ? [] : (await repository.listLeads(role, ...(role === 'admin' ? [] : [id])));
-    const enrolments = (await repository.listEnrolments(role, ...(role === 'admin' ? [] : [id])));
+    const enrolments = (await repository.listEnrolments(input.user.access_profile === 'trainer' ? 'trainer' : role, ...(role === 'admin' ? [] : [id])));
     const payments = (await repository.listPayments(role, ...(role === 'admin' ? [] : [id])));
-    const canTrain = allowed(input.user, 'students') || allowed(input.user, 'fees') || allowed(input.user, 'placements');
+    const canTrain = allowed(input.user, 'students') || allowed(input.user, 'fees') || allowed(input.user, 'course_tracking');
     const visibleEnrolments = canTrain ? enrolments.map(row => {
+        row.course_status = row.progress >= 100 ? 'Completed' : row.progress > 0 ? 'In progress' : 'Not started';
         if (allowed(input.user, 'fees'))
             return row;
         const { total_fee, paid, ...learning } = row;

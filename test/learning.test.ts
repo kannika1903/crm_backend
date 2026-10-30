@@ -126,6 +126,30 @@ test('trainer and student learning workflow is scoped, versioned, and tracked da
     assert.equal((await request('/learning/messages','POST',{...body,message_type:'Notes',recipient_scope:'all'},trainer)).status,400);
     assert.equal((await request('/learning/messages','POST',{...body,enrolment_id:enrolment2,message_type:'Announcement',recipient_scope:'batch'},trainer)).status,409);
   });
+  await t.test('assigned trainers alone update course tracking visible to students and sales staff',async()=>{
+    const path='/enrolments/1';
+    for(const cookie of [admin,sales,student,otherStudent])
+      assert.equal((await request(path,'PATCH',{progress:60},cookie)).status,403);
+    assert.equal((await request(path,'PATCH',{progress:60},otherTrainer)).status,404);
+    for(const progress of [-1,101,1.5,null,true,''])
+      assert.equal((await request(path,'PATCH',{progress},trainer)).status,400);
+    assert.equal((await request(path,'PATCH',{progress:60,placement:'Placed'},trainer)).status,400);
+    const own=(await request('/workspace','GET',undefined,trainer)).data;
+    assert.equal(own.enrolments.length,1);
+    assert.equal(own.enrolments[0].id,1);
+    assert.ok(!('total_fee' in own.enrolments[0]));
+    for(const [progress,status] of [[0,'Not started'],[60,'In progress'],[100,'Completed']]) {
+      assert.equal((await request(path,'PATCH',{progress},trainer)).status,200);
+      for(const cookie of [student,admin,sales]) {
+        const workspace=(await request('/workspace','GET',undefined,cookie)).data;
+        const row=workspace.enrolments.find((e:any)=>e.id===1);
+        assert.equal(row.progress,progress);assert.equal(row.course_status,status);
+        assert.ok(!workspace.access.write.includes('course_tracking'));
+      }
+      const other=(await request('/workspace','GET',undefined,otherStudent)).data;
+      assert.ok(other.enrolments.every((e:any)=>e.id!==1));
+    }
+  });
   await t.test('only the mapped trainer can create work with valid dates and instructions',async()=>{
     const b={enrolment_id:1,title:'Build a Python report',instructions:'Submit source code and explain your result.',assigned_on:today,due_date:today,priority:'High'};
     assert.equal((await request('/learning/tasks','POST',b,student)).status,403);

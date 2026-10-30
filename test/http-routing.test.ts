@@ -10,6 +10,7 @@ const { db, hashPassword, verifyPassword } = await import('../src/database/db.js
 let user = { id: 1, name: 'Administrator', email: 'admin@example.test', role: 'admin', access_profile: 'administrator' };
 mock.method(db, 'get', async (sql: string) => {
   if (sql.includes('FROM sessions s JOIN users u')) return user;
+  if (sql === 'SELECT * FROM enrolments WHERE id=?') return { id: 1, student_id: 2, trainer_id: 4, progress: 35 };
   if (sql.includes('COUNT(*) total FROM audit')) return { total: 0 };
   if (sql.includes('FROM users u LEFT JOIN user_profiles')) return { ...user, phone: '', active_sessions: 1 };
   if (sql.includes('WHERE m.id=?')) return {id:'message',sender_id:4,student_id:2,subject:'Notes',body:'Example',files:[]};
@@ -82,7 +83,7 @@ test('feature routers preserve the HTTP contract after reorganization', async t 
       ['/api/leads', 'POST', 400, {}],
       ['/api/leads/999/notes', 'POST', 404, { body: 'Note' }],
       ['/api/leads/999/enrol', 'POST', 404, {}],
-      ['/api/enrolments/invalid', 'PATCH', 400, {}],
+      ['/api/enrolments/invalid', 'PATCH', 403, {}],
       ['/api/payments', 'POST', 400, {}],
       ['/api/users', 'POST', 400, {}],
       ['/api/users/1/password', 'POST', 403, {}],
@@ -254,6 +255,36 @@ test('feature routers preserve the HTTP contract after reorganization', async t 
       for(const progress of [-1,101,1.5,'',true,null,'invalid'])assert.equal((await request('/api/learning/enrolments/1/progress',{method:'PATCH',body:{progress}})).status,400);
       assert.equal((await request('/api/learning/enrolments/1/progress',{method:'PATCH',body:{progress:40,total_fee:10}})).status,400);
     }finally{user=original;}
+  });
+  await t.test('counsellors can record payments but cannot change the course catalogue', async () => {
+    const previous = user;
+    try {
+      user = { ...user, role: 'counsellor', access_profile: 'counsellor' };
+      const workspace = (await request('/api/workspace')).body;
+      assert.ok(workspace.access.modules.includes('catalogue'));
+      assert.ok(workspace.access.modules.includes('fees'));
+      assert.equal((await request('/api/payments', { method: 'POST', body: {} })).status, 400);
+      assert.equal((await request('/api/courses', { method: 'POST', body: {} })).status, 403);
+      user = { ...user, access_profile: 'marketing' };
+      assert.equal((await request('/api/payments', { method: 'POST', body: {} })).status, 403);
+    } finally { user = previous; }
+  });
+  await t.test('course tracking writes require the assigned trainer and valid completion', async () => {
+    const previous=user;
+    try {
+      for(const [role,profile] of [['admin','administrator'],['counsellor','counsellor'],['student','student'],['admin','placement'],['admin','sales_manager']] as const) {
+        user={...previous,role:role!,access_profile:profile!};
+        assert.equal((await request('/api/enrolments/1',{method:'PATCH',body:{progress:60}})).status,403,profile);
+      }
+      user={...previous,id:5,role:'counsellor',access_profile:'trainer'};
+      assert.equal((await request('/api/enrolments/1',{method:'PATCH',body:{progress:60}})).status,404);
+      user={...user,id:4};
+      const workspace=(await request('/api/workspace')).body;
+      assert.ok(workspace.access.modules.includes('course_tracking'));
+      assert.ok(workspace.access.write.includes('course_tracking'));
+      for(const body of [{progress:101},{progress:-1},{progress:1.5},{progress:null},{progress:true},{progress:''},{progress:' '},{progress:60,placement:'Placed'}])
+        assert.equal((await request('/api/enrolments/1',{method:'PATCH',body})).status,400);
+    } finally {user=previous;}
   });
   await t.test('student permissions remain enforced across modules', async () => {
     user = { ...user, role: 'student', access_profile: 'student' };

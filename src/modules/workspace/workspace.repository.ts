@@ -5,10 +5,10 @@ export function listLeads(role: any, ...values: unknown[]) {
 }
 
 export function listEnrolments(role: any, ...values: unknown[]) {
-    return db.all(`SELECT e.*,u.name,u.email,c.name course,c.duration,a.name counsellor,
+    return db.all(`SELECT e.*,u.name,u.email,c.name course,c.duration,a.name counsellor,tr.name trainer,
     COALESCE((SELECT SUM(amount) FROM payments p WHERE p.enrolment_id=e.id),0) paid
-    FROM enrolments e JOIN users u ON u.id=e.student_id JOIN courses c ON c.id=e.course_id JOIN users a ON a.id=e.counsellor_id
-    ${role === 'admin' ? '' : role === 'student' ? 'WHERE e.student_id=?' : 'WHERE e.counsellor_id=?'} ORDER BY e.id DESC`, ...values);
+    FROM enrolments e JOIN users u ON u.id=e.student_id JOIN courses c ON c.id=e.course_id JOIN users a ON a.id=e.counsellor_id LEFT JOIN users tr ON tr.id=e.trainer_id
+    ${role === 'admin' ? '' : role === 'student' ? 'WHERE e.student_id=?' : role === 'trainer' ? 'WHERE e.trainer_id=?' : 'WHERE e.counsellor_id=?'} ORDER BY e.id DESC`, ...values);
 }
 
 export function listPayments(role: any, ...values: unknown[]) {

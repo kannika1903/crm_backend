@@ -2,6 +2,7 @@
 import * as repository from './crm.repository.js';
 import { allowed, filterCrmWorkspace } from '../../middleware/access.js';
 import { transaction, hashPassword } from '../../database/db.js';
+import { initialPayment, saveInitialPayment } from '../payments/initial-payment.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { EDITABLE_LEAD_STATUSES, CLOSED_LEAD_STATUSES } from '../leads/lead-statuses.js';
 import { fail, text, id, amount, day, choice, activityTime, email, phone, website } from './crm.validation.js';
@@ -231,6 +232,7 @@ export async function enrolDeal(input) {
     const batch = text(b.batch, 'batch', 100), start = day(b.start_date), fee = amount(b.total_fee);
     if (fee < 1)
         fail(400, 'Course fee must be at least one rupee.');
+    const payment = initialPayment(b, fee, input.user);
     const result = await transaction(async () => {
         let student = (await repository.findEnrolmentUser(contact.email));
         if (student && (student.role !== 'student' || !student.active))
@@ -246,6 +248,7 @@ export async function enrolDeal(input) {
         const source = (await repository.findDealSourceLead(deal.id));
         const leadId = source && !(await repository.findExistingLeadEnrolment(Number(source.lead_id))) ? Number(source.lead_id) : null;
         const enrolmentId = Number((await repository.insertEnrolment(Number(student.id), leadId, courseId, deal.owner_id, batch, start, fee)).id);
+        await saveInitialPayment(enrolmentId, payment, input.user);
         (await repository.insertDealEnrolmentLink(deal.id, enrolmentId));
         await audit(input.user, 'Student enrolled from deal', 'enrolment', enrolmentId);
         await audit(input.user, 'Course enrolment linked', 'deal', deal.id);

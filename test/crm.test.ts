@@ -53,7 +53,7 @@ test('CRM permissions and admissions/payment workflows',async t=>{
     assert.ok(c.data.leads.every((l:any)=>l.counsellor_id===c.data.user.id));
     assert.equal((await request('/leads/4/notes','GET',undefined,counsellor)).status,404);
     assert.equal((await request('/leads/2/notes','GET',undefined,student)).status,403);
-    assert.equal((await request('/payments','POST',{},counsellor)).status,403);
+    assert.equal((await request('/payments','POST',{},counsellor)).status,400);
     assert.equal((await request('/users','POST',{},student)).status,403);
     assert.equal((await request('/users/4','PATCH',{active:false},counsellor)).status,403);
     assert.equal((await request('/enrolments/1','PATCH',{progress:99,placement:'Placed'},student)).status,403);
@@ -128,6 +128,8 @@ test('CRM permissions and admissions/payment workflows',async t=>{
   });
   await t.test('enrolment creates an isolated student account atomically',async()=>{
     const body={batch:'Python Weekend 10:00 IST',start_date:'2026-10-25',total_fee:25000,password:'TestStudent@2026'};
+    assert.equal((await request(`/leads/${leadId}/enrol`,'POST',{...body,initial_payment_amount:25001,initial_payment_method:'UPI',initial_payment_reference:'INVALID'},counsellor)).status,400);
+    assert.equal((await request(`/leads/${leadId}/enrol`,'POST',{...body,initial_payment_amount:5000,initial_payment_method:'UPI'},counsellor)).status,400);
     assert.equal((await request(`/leads/${leadId}/enrol`,'POST',body,counsellor)).status,201);
     assert.equal((await request(`/leads/${leadId}/enrol`,'POST',body,counsellor)).status,409);
     const r=await request('/login','POST',{email:'test@example.com',password:body.password});assert.equal(r.status,200);
@@ -148,10 +150,30 @@ test('CRM permissions and admissions/payment workflows',async t=>{
     assert.equal(latest.student_id,s.data.user.id);
     assert.ok(latest.recorded_by_name);
   });
-  await t.test('updates learning and placement; guards self-deactivation and assigned leads',async()=>{
-    assert.equal((await request('/enrolments/1','PATCH',{progress:101,placement:'Training'},admin)).status,400);
-    assert.equal((await request('/enrolments/1','PATCH',{progress:80,placement:'Interview ready'},admin)).status,200);
-    const s=await request('/workspace','GET',undefined,student);assert.equal(s.data.enrolments[0].progress,80);
+  await t.test('counsellor payments enforce ownership and serialize competing payments',async()=>{
+    const workspace=(await request('/workspace','GET',undefined,counsellor)).data;
+    assert.ok(workspace.access.modules.includes('catalogue'));
+    assert.ok(workspace.courses.every((c:any)=>Number.isInteger(c.fee)));
+    const own=workspace.enrolments.find((e:any)=>e.email==='test@example.com');
+    assert.ok(own);
+    const all=(await request('/workspace','GET',undefined,admin)).data;
+    const other=all.enrolments.find((e:any)=>e.counsellor_id!==workspace.user.id);
+    assert.ok(other);
+    const body={enrolment_id:own.id,amount:15000,method:'UPI',reference:'COUNSELLOR-A'};
+    assert.equal((await request('/payments','POST',{...body,enrolment_id:other.id},counsellor)).status,404);
+    assert.equal((await request('/payments','POST',body,student)).status,403);
+    const results=await Promise.all([request('/payments','POST',body,counsellor),request('/payments','POST',{...body,reference:'COUNSELLOR-B'},counsellor)]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[201,400]);
+    const winner=results[0].status===201?'COUNSELLOR-A':'COUNSELLOR-B';
+    assert.equal((await request('/payments','POST',{...body,amount:1,reference:winner},counsellor)).status,409);
+    const updated=(await request('/workspace','GET',undefined,counsellor)).data;
+    assert.equal(updated.enrolments.find((e:any)=>e.id===own.id).paid,15000);
+    assert.ok(updated.payments.every((p:any)=>updated.enrolments.some((e:any)=>e.id===p.enrolment_id)));
+  });
+  await t.test('blocks administrator course updates; guards self-deactivation and assigned leads',async()=>{
+    assert.equal((await request('/enrolments/1','PATCH',{progress:101,placement:'Training'},admin)).status,403);
+    assert.equal((await request('/enrolments/1','PATCH',{progress:80,placement:'Interview ready'},admin)).status,403);
+    const s=await request('/workspace','GET',undefined,student);assert.equal(s.data.enrolments[0].progress,35);assert.equal(s.data.enrolments[0].course_status,'In progress');
     assert.equal((await request('/users/1','PATCH',{active:false},admin)).status,400);
     assert.equal((await request('/users/4','PATCH',{active:false},admin)).status,409);
     const a=await request('/workspace','GET',undefined,admin);assert.ok(a.data.audit.length>=6);
@@ -299,17 +321,19 @@ test('CRM permissions and admissions/payment workflows',async t=>{
     assert.equal((await request(`/crm/deals/${result.data.deal_id}/stage`,'PATCH',{stage:'Closed won'},counsellor)).status,200);
     assert.equal((await request(`/crm/activities/${task.data.id}`,'PATCH',{status:'Completed'},counsellor)).status,200);
     const won=await request('/crm/workspace','GET',undefined,counsellor);assert.equal(won.data.deals.find((d:any)=>d.id===result.data.deal_id).stage,'Closed won');assert.equal(won.data.activities.find((a:any)=>a.id===task.data.id).status,'Completed');
-    const enrolBody={course_id:2,batch:'Sales admission / Weekend',start_date:'2026-11-05',total_fee:25000,password:'SalesStudent@2026'};
+    const enrolBody={course_id:2,batch:'Sales admission / Weekend',start_date:'2026-11-05',total_fee:25000,password:'SalesStudent@2026',initial_payment_amount:5000,initial_payment_method:'UPI',initial_payment_reference:'DEAL-INITIAL-001'};
     assert.equal((await request(`/crm/deals/${result.data.deal_id}/enrol`,'POST',enrolBody,other)).status,404);
     assert.equal((await request(`/crm/deals/${result.data.deal_id}/enrol`,'POST',{...enrolBody,password:'short'},counsellor)).status,400);
+    // A duplicate reference must roll back the student and enrolment so a retry can succeed.
+    assert.equal((await request(`/crm/deals/${result.data.deal_id}/enrol`,'POST',{...enrolBody,initial_payment_reference:'TEST-001'},counsellor)).status,409);
     assert.equal((await request(`/crm/deals/${result.data.deal_id}/enrol`,'POST',enrolBody,counsellor)).status,201);
     assert.equal((await request(`/crm/deals/${result.data.deal_id}/enrol`,'POST',enrolBody,counsellor)).status,409);
     const enrolled=await request('/login','POST',{email:body.email,password:enrolBody.password});assert.equal(enrolled.status,200);
-    const portal=await request('/workspace','GET',undefined,enrolled.cookie);assert.equal(portal.data.enrolments.length,1);assert.equal(portal.data.enrolments[0].course,'Python');assert.deepEqual(portal.data.crm,{});
+    const portal=await request('/workspace','GET',undefined,enrolled.cookie);assert.equal(portal.data.enrolments.length,1);assert.equal(portal.data.enrolments[0].course,'Python');assert.deepEqual(portal.data.crm,{});assert.equal(portal.data.enrolments[0].paid,5000);assert.equal(portal.data.payments[0].reference,'DEAL-INITIAL-001');
     assert.ok((await request(`/crm/records/deal/${result.data.deal_id}`,'GET',undefined,counsellor)).data.enrolment);
     const repeatDeal=await request('/crm/deals','POST',{name:'Second course opportunity',contact_id:contact.data.id,owner_id:2,amount:20000,closing_date:'2026-12-01',stage:'Closed won'},counsellor);assert.equal(repeatDeal.status,201);
     assert.equal((await request(`/crm/deals/${repeatDeal.data.id}/enrolment`,'GET',undefined,counsellor)).data.existing_student,true);
-    assert.equal((await request(`/crm/deals/${repeatDeal.data.id}/enrol`,'POST',{...enrolBody,password:undefined},counsellor)).status,201);
+    assert.equal((await request(`/crm/deals/${repeatDeal.data.id}/enrol`,'POST',{...enrolBody,password:undefined,initial_payment_amount:0},counsellor)).status,201);
     assert.equal((await request('/login','POST',{email:body.email,password:enrolBody.password})).status,200);
     const scoped=await request('/crm/workspace','GET',undefined,other);assert.ok(!scoped.data.contacts.some((c:any)=>c.id===contact.data.id));assert.ok(!scoped.data.deals.some((d:any)=>d.id===result.data.deal_id));
     const lead2=await request('/leads','POST',{...body,email:'contact-only@example.com',company:''},counsellor);
@@ -391,13 +415,15 @@ test('CRM permissions and admissions/payment workflows',async t=>{
     const placement=(await request('/workspace','GET',undefined,cookies.placement)).data;
     assert.ok(placement.enrolments.length);assert.equal(placement.leads.length,0);assert.equal(placement.payments.length,0);
     assert.ok(placement.enrolments.every((row:any)=>!('total_fee' in row)&&!('paid' in row)));
-    assert.equal((await request('/enrolments/1','PATCH',{progress:55,placement:'Interview ready'},cookies.placement)).status,200);
+    assert.equal((await request('/enrolments/1','PATCH',{progress:55,placement:'Interview ready'},cookies.placement)).status,403);
     assert.equal((await request('/payments','POST',{},cookies.placement)).status,403);
     assert.equal((await request('/crm/records/lead/1','GET',undefined,cookies.placement)).status,403);
     const counsellorWorkspace=(await request('/workspace','GET',undefined,counsellor)).data;
-    for(const module of ['fees','placements','reports','forecasts','team','audit'])assert.ok(!counsellorWorkspace.access.modules.includes(module));
-    assert.equal(counsellorWorkspace.payments.length,0);
-    assert.ok(counsellorWorkspace.enrolments.every((row:any)=>!('total_fee' in row)&&!('paid' in row)));
+    assert.ok(counsellorWorkspace.access.modules.includes('course_tracking'));
+    for(const module of ['placements','reports','forecasts','team','audit'])assert.ok(!counsellorWorkspace.access.modules.includes(module));
+    assert.ok(counsellorWorkspace.access.modules.includes('fees'));
+    assert.ok(counsellorWorkspace.access.modules.includes('catalogue'));
+    assert.ok(counsellorWorkspace.enrolments.every((row:any)=>'total_fee' in row&&'paid' in row));
     assert.equal((await request('/crm/exports','POST',{module:'leads'},counsellor)).status,403);
     assert.equal((await request('/CRM/EXPORTS/','POST',{module:'leads'},counsellor)).status,403);
     assert.equal((await request('/crm/exports','POST',{module:'leads'},cookies.sales_manager)).status,200);
