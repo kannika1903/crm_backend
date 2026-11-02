@@ -63,6 +63,16 @@ test('feature routers preserve the HTTP contract after reorganization', async t 
   });
   await t.test('mutation origin checks run before authentication and feature routes', async () => {
     assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false, headers: { origin: 'https://foreign.example' } })).status, 403);
+    const previous = process.env.PUBLIC_ORIGIN;
+    process.env.PUBLIC_ORIGIN = 'https://crm.example.test';
+    try {
+      assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false, headers: { origin: 'https://crm.example.test' } })).status, 400);
+      assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false, headers: { origin: 'https://foreign.example' } })).status, 403);
+      assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false, headers: { origin: 'https://crm.example.test', 'x-crm-request': '0' } })).status, 403);
+    } finally {
+      if (previous === undefined) delete process.env.PUBLIC_ORIGIN;
+      else process.env.PUBLIC_ORIGIN = previous;
+    }
   });
   await t.test('login validation and failed sign-ins preserve error responses', async () => {
     assert.equal((await request('/api/login', { method: 'POST', body: {}, authenticated: false })).status, 400);
