@@ -29,6 +29,7 @@ router.post('/tasks/:id/submissions', controller.submitTask);
 router.post('/tasks/:id/review', controller.reviewTask);
 router.post('/tasks/:id/cancel', controller.cancelTask);
 router.get('/files/:id', controller.downloadFile);
+router.get('/task-files/:id', controller.downloadTaskFile);
 router.use(async (error, _req, res, next) => { if (error instanceof LearningError) {
     res.status(error.status).json({ error: error.message });
     return;

@@ -40,6 +40,13 @@ test('trainer and student learning workflow is scoped, versioned, and tracked da
     assert.equal((await request('/learning/enrolments/1/trainer','PATCH',{trainer_id:trainerId},student)).status,403);
     assert.equal((await request('/learning/enrolments/1/trainer','PATCH',{trainer_id:2},admin)).status,400);
     assert.equal((await request('/learning/enrolments/1/trainer','PATCH',{trainer_id:trainerId},admin)).status,200);
+    const schedulePath='/learning/enrolments/1/trainer';
+    assert.equal((await request(schedulePath,'PATCH',{trainer_id:trainerId,batch_timing:'Mon-Fri, 9:30 AM-11:00 AM'},trainer)).status,403);
+    for(const invalid of [null,42,'x'.repeat(101)])assert.equal((await request(schedulePath,'PATCH',{trainer_id:trainerId,batch_timing:invalid},admin)).status,400);
+    assert.equal((await request(schedulePath,'PATCH',{trainer_id:trainerId,batch_timing:'Mon-Fri, 9:30 AM-11:00 AM'},admin)).status,200);
+    assert.equal((await request(schedulePath,'PATCH',{trainer_id:trainerId},admin)).status,200);
+    const studentCourse=(await request('/workspace','GET',undefined,student)).data.enrolments.find((e:any)=>e.id===1);
+    assert.equal(studentCourse.batch_timing,'Mon-Fri, 9:30 AM-11:00 AM');
     assert.equal((await request(`/learning/enrolments/${enrolment2}/trainer`,'PATCH',{trainer_id:otherTrainerId},admin)).status,200);
     const workspace=(await request('/workspace','GET',undefined,trainer)).data;
     assert.equal(workspace.learning.roster.length,1);assert.equal(workspace.learning.roster[0].student_id,3);
@@ -119,6 +126,11 @@ test('trainer and student learning workflow is scoped, versioned, and tracked da
     assert.equal((await request(`/learning/messages/${messageId}/replies`,'POST',{body:'Impersonated reply'},otherStudent)).status,404);
     const conversation=(await request(`/learning/messages/${messageId}`,'GET',undefined,trainer)).data;
     assert.equal(conversation.replies[0].body,'Can you explain chapter two?');
+    const trainerThread=(await request('/learning/messages','GET',undefined,trainer)).data.find((m:any)=>m.id===messageId);
+    const studentThread=(await request('/learning/messages','GET',undefined,student)).data.find((m:any)=>m.id===messageId);
+    assert.equal(Number(trainerThread.unread_reply_count),1);
+    assert.equal(Number(studentThread.unread_reply_count),0);
+    assert.equal(trainerThread.last_reply_body,'Can you explain chapter two?');
     const replyNotice=(await request('/learning/notifications','GET',undefined,trainer)).data.rows.find((n:any)=>n.kind==='reply');
     assert.ok(replyNotice);
     assert.equal((await request('/learning/notifications/read','POST',{key:replyNotice.notification_key},trainer)).status,200);
@@ -157,7 +169,23 @@ test('trainer and student learning workflow is scoped, versioned, and tracked da
     assert.equal((await request('/learning/tasks','POST',{...b,due_date:'2026-02-30'},trainer)).status,400);
     assert.equal((await request('/learning/tasks','POST',{...b,instructions:''},trainer)).status,400);
     assert.equal((await request('/learning/tasks','POST',{...b,assigned_on:'2026-02-01',due_date:'2026-01-01'},trainer)).status,400);
-    const created=await request('/learning/tasks','POST',b,trainer);assert.equal(created.status,201);taskId=created.data.id;
+    for(const files of [[{name:'bad.exe',data:'aA=='}],[{name:'../notes.txt',data:'aA=='}],[{name:'notes.txt',data:'invalid'}],Array.from({length:4},()=>({name:'notes.txt',data:'aA=='}))])
+      assert.equal((await request('/learning/tasks','POST',{...b,files},trainer)).status,400);
+    const reference=Buffer.from('A'.repeat(50000));
+    const created=await request('/learning/tasks','POST',{...b,files:[{name:'reference.txt',data:reference.toString('base64')}]},trainer);assert.equal(created.status,201);taskId=created.data.id;
+    const detail=(await request(`/learning/tasks/${taskId}`,'GET',undefined,student)).data;
+    assert.equal(detail.files.length,1);
+    assert.equal(detail.files[0].name,'reference.txt');
+    assert.equal(detail.files[0].content,undefined);
+    for(const [cookie,expected] of [[student,200],[trainer,200],[admin,200],[otherStudent,404],[otherTrainer,404]] as const) {
+      const download=await fetch(`http://127.0.0.1:${port}/api/learning/task-files/${detail.files[0].id}`,{headers:{cookie}});
+      assert.equal(download.status,expected);
+      if(expected===200) {
+        assert.equal(download.headers.get('x-content-type-options'),'nosniff');
+        assert.match(download.headers.get('content-disposition')||'',/reference.txt/);
+        assert.deepEqual(Buffer.from(await download.arrayBuffer()),reference);
+      }
+    }
     for(const cookie of [otherStudent,otherTrainer])assert.equal((await request(`/learning/tasks/${taskId}`,'GET',undefined,cookie)).status,404);
     assert.equal((await request('/learning','GET',undefined,otherTrainer)).data.tasks.length,0);
   });

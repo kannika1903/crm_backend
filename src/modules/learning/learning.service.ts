@@ -161,11 +161,12 @@ export async function assignTrainer(input) {
     if (!isAdmin(input.user))
         fail(403, 'Administrator access is required to assign trainers.');
     const enrolmentId = id(input.params.id), trainerId = id(input.body.trainer_id);
+    const batchTiming = input.body.batch_timing === undefined ? null : text(input.body.batch_timing, 'batch timing', 100, false);
     if (!(await repository.findEnrolment(enrolmentId)))
         fail(404, 'Enrolment not found.');
     if (!(await repository.findAssignableTrainer(trainerId)))
         fail(400, 'Choose an active trainer.');
-    await transaction(async () => { (await repository.updateTrainer(trainerId, enrolmentId)); await recordAudit(input.user, 'Trainer assigned', 'enrolment', enrolmentId); });
+    await transaction(async () => { (await repository.updateTrainer(trainerId, batchTiming, enrolmentId)); await recordAudit(input.user, 'Trainer assigned', 'enrolment', enrolmentId); });
     return { ok: true };
 }
 export async function createTask(input) {
@@ -184,14 +185,22 @@ export async function createTask(input) {
     const priority = b.priority ?? 'Normal';
     if (!['Normal', 'High', 'Low'].includes(priority))
         fail(400, 'Choose a valid priority.');
-    const taskId = await transaction(async () => { const result = (await repository.insertTask(enrolment.id, enrolment.student_id, enrolment.trainer_id, title, instructions, assigned, due, priority)); const n = Number(result.id); await event(n, input.user, 'Assigned'); return n; });
+    const files = attachments(b.files);
+    const taskId = await transaction(async () => {
+        const result = await repository.insertTask(enrolment.id, enrolment.student_id, enrolment.trainer_id, title, instructions, assigned, due, priority);
+        const n = Number(result.id);
+        for (const file of files)
+            await repository.insertTaskFile(n, file.name, file.content.length, file.content);
+        await event(n, input.user, 'Assigned');
+        return n;
+    });
     return { id: taskId };
 }
 export async function getTask(input) {
     const row = await task(input.params.id, input.user);
     const submissions = await Promise.all((await repository.listSubmissions(row.id))
         .map(async s => ({ ...s, files: await repository.listSubmissionFiles(s.id) })));
-    return { task: row, submissions, events: (await repository.listTaskEvents(row.id)) };
+    return { task: row, files: await repository.listTaskFiles(row.id), submissions, events: (await repository.listTaskEvents(row.id)) };
 }
 export async function startTask(input) {
     const row = await task(input.params.id, input.user);
@@ -262,6 +271,13 @@ export async function downloadFile(input) {
     const file = (await repository.findFile(id(input.params.id)));
     if (!file)
         fail(404, 'Attachment not found.');
+    await task(file.task_id, input.user);
+    return { name: file.name, content: Buffer.from(file.content) };
+}
+
+export async function downloadTaskFile(input) {
+    const file = await repository.findTaskFile(id(input.params.id));
+    if (!file) fail(404, 'Attachment not found.');
     await task(file.task_id, input.user);
     return { name: file.name, content: Buffer.from(file.content) };
 }

@@ -60,12 +60,14 @@ export function findMessage(messageId: string) {
 export function listMessages(userId: number, student: boolean, canManage: boolean) {
     const scope = canManage ? '' : student ? 'WHERE m.student_id=?' : 'WHERE m.sender_id=?';
     return db.all(`SELECT m.*,s.name sender,u.name student,c.name course,e.batch,
+      (SELECT COUNT(*) FROM learning_message_replies r WHERE r.message_id=m.id AND r.recipient_id=? AND r.notification_read_at IS NULL) unread_reply_count,
+      (SELECT r.body FROM learning_message_replies r WHERE r.message_id=m.id ORDER BY r.created_at DESC,r.id DESC LIMIT 1) last_reply_body,
       GREATEST(m.created_at,COALESCE((SELECT MAX(r.created_at) FROM learning_message_replies r WHERE r.message_id=m.id),m.created_at)) last_activity_at,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'size',f.size) ORDER BY f.name,f.id)
         FROM learning_message_files f WHERE f.message_id=m.id),'[]'::jsonb) files
       FROM learning_messages m JOIN users s ON s.id=m.sender_id JOIN users u ON u.id=m.student_id
       JOIN enrolments e ON e.id=m.enrolment_id JOIN courses c ON c.id=e.course_id
-      ${scope} ORDER BY last_activity_at DESC,m.id DESC LIMIT 100`, ...(canManage ? [] : [userId]));
+      ${scope} ORDER BY last_activity_at DESC,m.id DESC LIMIT 100`, userId, ...(canManage ? [] : [userId]));
 }
 
 export function sendMessage(messageId: string, enrolmentId: number, senderId: number, canManage: boolean, subject: string, body: string, messageType: string, leaveFrom: string | null, leaveTo: string | null, files: Array<{id: string; name: string; content: Buffer}>) {
@@ -132,7 +134,7 @@ export function listEvents(scope: any, ...values: unknown[]) {
 }
 
 export function listRoster(canManage: boolean, ...values: unknown[]) {
-    return db.all(`SELECT e.id,e.student_id,e.trainer_id,s.name student,s.email,c.name course,e.batch,e.progress,e.placement,e.start_date,r.name trainer FROM enrolments e JOIN users s ON s.id=e.student_id JOIN courses c ON c.id=e.course_id LEFT JOIN users r ON r.id=e.trainer_id WHERE s.active=1 ${canManage ? '' : 'AND e.trainer_id=?'} ORDER BY s.name,c.name`, ...values);
+    return db.all(`SELECT e.id,e.student_id,e.trainer_id,s.name student,s.email,c.name course,e.batch,e.batch_timing,e.progress,e.placement,e.start_date,r.name trainer FROM enrolments e JOIN users s ON s.id=e.student_id JOIN courses c ON c.id=e.course_id LEFT JOIN users r ON r.id=e.trainer_id WHERE s.active=1 ${canManage ? '' : 'AND e.trainer_id=?'} ORDER BY s.name,c.name`, ...values);
 }
 
 export function findAssignedEnrolment(enrolmentId: number, trainerId: number) {
@@ -158,7 +160,7 @@ export function findAssignableTrainer(...values: unknown[]) {
 }
 
 export function updateTrainer(...values: unknown[]) {
-    return db.execute('UPDATE enrolments SET trainer_id=? WHERE id=?', ...values);
+    return db.execute('UPDATE enrolments SET trainer_id=?,batch_timing=COALESCE(?,batch_timing) WHERE id=?', ...values);
 }
 
 export function findStudentEnrolment(...values: unknown[]) {
@@ -179,6 +181,18 @@ export function listSubmissions(...values: unknown[]) {
 
 export function listSubmissionFiles(...values: unknown[]) {
     return db.all('SELECT id,name,size FROM learning_files WHERE submission_id=?', ...values);
+}
+
+export function listTaskFiles(taskId: number) {
+    return db.all('SELECT id,name,size FROM learning_task_files WHERE task_id=? ORDER BY id', taskId);
+}
+
+export function insertTaskFile(taskId: number, name: string, size: number, content: Buffer) {
+    return db.execute('INSERT INTO learning_task_files (task_id,name,size,content) VALUES (?,?,?,?)', taskId, name, size, content);
+}
+
+export function findTaskFile(fileId: number) {
+    return db.get('SELECT * FROM learning_task_files WHERE id=?', fileId);
 }
 
 export function listTaskEvents(...values: unknown[]) {
