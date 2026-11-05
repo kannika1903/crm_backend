@@ -1,5 +1,8 @@
 import { db } from '../../database/db.js';
 
+// Keep access/security events stored, but omit them from business activity history.
+export const businessEventCondition = "a.entity NOT IN ('session', 'audit')";
+
 export function findAuditRecord(tables: any, entity: any, ...values: unknown[]) {
     return db.get(`SELECT * FROM ${tables[entity]} WHERE id=?`, ...values);
 }
@@ -23,5 +26,5 @@ export function listEvents(where: any, ...values: unknown[]) {
 }
 
 export function listActors(...values: unknown[]) {
-    return db.all(`SELECT COALESCE(actor_id,0) id,MAX(actor_name) name FROM audit GROUP BY actor_id ORDER BY name`, ...values);
+    return db.all(`SELECT COALESCE(a.actor_id,0) id,MAX(a.actor_name) name FROM audit a WHERE ${businessEventCondition} GROUP BY a.actor_id ORDER BY name`, ...values);
 }

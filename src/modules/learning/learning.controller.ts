@@ -60,3 +60,8 @@ export const downloadFile: RequestHandler = async (req, res) => {
     const file = await service.downloadFile({ user: req.user, body: req.body, params: req.params });
     res.attachment(file.name).type('application/octet-stream').set('X-Content-Type-Options', 'nosniff').send(file.content);
 };
+
+export const downloadTaskFile: RequestHandler = async (req, res) => {
+    const file = await service.downloadTaskFile({ user: req.user, params: req.params });
+    res.attachment(file.name).type('application/octet-stream').set('X-Content-Type-Options', 'nosniff').send(file.content);
+};

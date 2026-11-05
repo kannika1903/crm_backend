@@ -11,7 +11,7 @@ const transactionContext = new AsyncLocalStorage<Prisma.TransactionClient>();
 const generatedIdTables = new Set([
   'users', 'courses', 'leads', 'notes', 'enrolments', 'payments', 'audit',
   'crm_accounts', 'crm_contacts', 'crm_deals', 'crm_activities', 'crm_notes',
-  'learning_tasks', 'learning_submissions', 'learning_files', 'learning_events',
+  'learning_tasks', 'learning_submissions', 'learning_files', 'learning_events', 'learning_task_files',
 ]);
 
 function bindParameters(sql: string) {

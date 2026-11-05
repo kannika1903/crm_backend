@@ -25,7 +25,9 @@ export function listContacts(all: any, ...values: unknown[]) {
 }
 
 export function listDeals(all: any, ...values: unknown[]) {
-    return db.all(`SELECT d.*,u.name owner,c.name contact,a.name account FROM crm_deals d JOIN users u ON u.id=d.owner_id JOIN crm_contacts c ON c.id=d.contact_id LEFT JOIN crm_accounts a ON a.id=d.account_id ${all ? '' : 'WHERE d.owner_id=?'} ORDER BY d.id DESC`, ...values);
+    return db.all(`SELECT d.*,u.name owner,c.name contact,a.name account,
+    (SELECT x.enrolment_id FROM crm_deal_enrolments x WHERE x.deal_id=d.id) enrolment_id
+    FROM crm_deals d JOIN users u ON u.id=d.owner_id JOIN crm_contacts c ON c.id=d.contact_id LEFT JOIN crm_accounts a ON a.id=d.account_id ${all ? '' : 'WHERE d.owner_id=?'} ORDER BY d.id DESC`, ...values);
 }
 
 export function listActivities(all: any, ...values: unknown[]) {
