@@ -140,6 +140,7 @@ model Enrolment {
   course_id      Int
   counsellor_id  Int
   batch          String
+  batch_timing   String            @default("")
   start_date     String
   total_fee      Int
   progress       Int               @default(0)
@@ -355,11 +356,24 @@ model LearningTask {
   student      User                 @relation("LearningStudent", fields: [student_id], references: [id])
   trainer      User                 @relation("LearningTrainer", fields: [trainer_id], references: [id])
   submissions  LearningSubmission[]
+  files        LearningTaskFile[]
   events       LearningEvent[]
 
   @@index([student_id, due_date])
   @@index([trainer_id, status, due_date])
   @@map("learning_tasks")
+}
+
+model LearningTaskFile {
+  id      Int          @id @default(autoincrement())
+  task_id Int
+  name    String
+  size    Int
+  content Bytes
+  task    LearningTask @relation(fields: [task_id], references: [id], onDelete: Cascade)
+
+  @@index([task_id])
+  @@map("learning_task_files")
 }
 
 model LearningSubmission {

@@ -15,6 +15,7 @@ const getMock = mock.method(db, 'get', async (sql: string) => {
   if (sql.includes('FROM users u LEFT JOIN user_profiles')) return { ...user, phone: '', active_sessions: 1 };
   if (sql.includes('WHERE m.id=?')) return {id:'message',sender_id:4,student_id:2,subject:'Notes',body:'Example',files:[]};
   if (sql.includes('FROM learning_files f JOIN learning_submissions')) return { name: 'sample.txt', content: Buffer.from('Example submission'), task_id: 3 };
+  if (sql.includes('FROM learning_task_files WHERE id=')) return { name: 'reference.txt', content: Buffer.from('Task reference'), task_id: 3 };
   if (sql.includes('FROM learning_message_files f')) return {name:'notes.pdf',content:Buffer.from('%PDF-1.4\nExample'),sender_id:4,student_id:2};
   if (sql.includes('FROM learning_tasks t JOIN users s') && sql.includes('WHERE t.id=?')) return { id: 3, student_id: 2, trainer_id: 4 };
   return undefined;
@@ -138,6 +139,11 @@ test('feature routers preserve the HTTP contract after reorganization', async t 
     assert.equal(response.headers.get('content-type'), 'application/octet-stream');
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(await response.text(), 'Example submission');
+    const reference = await fetch(base + '/api/learning/task-files/1', { headers: { cookie: 'crm_session=test-session' } });
+    assert.equal(reference.status, 200);
+    assert.match(reference.headers.get('content-disposition') ?? '', /reference\.txt/);
+    assert.equal(reference.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(await reference.text(), 'Task reference');
   });
   await t.test('message routes validate trainer input, assignment, and recipient access', async () => {
     const originalUser=user;
