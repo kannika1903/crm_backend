@@ -27,7 +27,7 @@ export async function recordAudit(user, action, entity, id, options = {}) {
     await repository.insertEvent(user?.id ?? null, action, entity, id, user?.name ?? options.system ?? 'Unauthenticated visitor', user?.access_profile || user?.role || (options.system ? 'integration' : 'unauthenticated'), label, options.outcome ?? 'success', JSON.stringify(details));
 }
 export async function listEvents(input) {
-    const clauses = [], values = [];
+    const clauses = [repository.businessEventCondition], values = [];
     const bad = (message) => { throw new HttpError(400, message); };
     const q = input.query;
     const allowed = ['q', 'entity', 'actor', 'outcome', 'from', 'to', 'page', 'export'];
