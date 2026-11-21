@@ -3,14 +3,14 @@ import type { Request, Response, NextFunction } from 'express';
 const salesWrite = ['leads','contacts','accounts','deals','activities','students'];
 const sales = ['leads','contacts','accounts','deals','activities','reports','forecasts','followups'];
 export const ACCESS_PROFILES = {
-  administrator: {name:'Administrator', role:'admin', modules:[...sales,'catalogue','students','learning','fees','course_tracking','team','audit'], write:[...salesWrite,'learning','fees','team','audit','catalogue'], actions:['export','reassign','convert','enrol']},
+  administrator: {name:'Administrator', role:'admin', modules:[...sales,'catalogue','batches','attendance','transfers','placements','students','learning','fees','course_tracking','team','audit'], write:[...salesWrite,'learning','fees','team','audit','catalogue','batches','attendance','transfers','placements'], actions:['export','reassign','convert','enrol']},
   sales_manager: {name:'Sales Manager', role:'admin', modules:[...sales,'students'], write:salesWrite, actions:['export','reassign','convert','enrol']},
-  counsellor: {name:'Counsellor / Sales Executive', role:'counsellor', modules:['leads','contacts','accounts','deals','activities','followups','catalogue','students','fees','course_tracking'], write:[...salesWrite,'fees'], actions:['convert','enrol']},
+  counsellor: {name:'Counsellor / Sales Executive', role:'counsellor', modules:['leads','contacts','accounts','deals','activities','followups','catalogue','batches','students','fees','course_tracking'], write:[...salesWrite,'fees'], actions:['convert','enrol']},
   marketing: {name:'Marketing Executive', role:'counsellor', modules:['leads','activities','followups','reports'], write:['leads','activities'], actions:[]},
   finance: {name:'Finance Officer', role:'admin', modules:['students','fees'], write:['fees'], actions:[]},
-  placement: {name:'Placement Officer', role:'admin', modules:['students','course_tracking'], write:[], actions:[]},
-  trainer: {name:'Trainer', role:'counsellor', modules:['learning','course_tracking'], write:['learning','course_tracking'], actions:[]},
-  student: {name:'Student', role:'student', modules:['fees','course_tracking','learning'], write:['learning'], actions:[]},
+  placement: {name:'Placement Officer', role:'admin', modules:['students','course_tracking','placements'], write:['placements'], actions:[]},
+  trainer: {name:'Trainer', role:'counsellor', modules:['learning','course_tracking','batches','attendance','placements'], write:['learning','course_tracking','attendance','placements'], actions:[]},
+  student: {name:'Student', role:'student', modules:['fees','course_tracking','learning','placements'], write:['learning','placements'], actions:[]},
 } as const;
 type Member = {role:string; access_profile?:string};
 export function accessFor(user: Member) {
@@ -44,7 +44,11 @@ export function enforceAccess(req:Request,res:Response,next:NextFunction) {
     next();return;
   }
   let module='';
-  if(path==='/learning'||path.startsWith('/learning/'))module='learning';
+  if(path==='/placements'||path.startsWith('/placements/'))module='placements';
+  else if(/^\/enrolments\/[^/]+\/transfer$/.test(path))module='transfers';
+  else if(/^\/batches\/[^/]+\/attendance$/.test(path))module='attendance';
+  else if(path==='/learning'||path.startsWith('/learning/'))module='learning';
+  else if(path==='/batches'||path.startsWith('/batches/'))module='batches';
   else if(path.startsWith('/users'))module='team';
   else if(path.startsWith('/audit'))module='audit';
   else if(path.startsWith('/courses'))module='catalogue';

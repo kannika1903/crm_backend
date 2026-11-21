@@ -1,0 +1,11 @@
+import { Router } from 'express';
+import * as controller from './batches.controller.js';
+const router = Router();
+router.get('/:id/attendance', controller.getAttendance);
+router.put('/:id/attendance', controller.saveAttendance);
+router.get('/', controller.list);
+router.get('/:id', controller.get);
+router.post('/', controller.create);
+router.patch('/:id', controller.update);
+router.post('/:id/enrolments', controller.addStudent);
+export default router;

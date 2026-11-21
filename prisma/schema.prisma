@@ -22,6 +22,12 @@ model User {
   enrolments                    Enrolment[]          @relation("EnrolmentStudent")
   counselled                    Enrolment[]          @relation("EnrolmentCounsellor")
   trained                       Enrolment[]          @relation("EnrolmentTrainer")
+  training_batches              Batch[]              @relation("BatchTrainer")
+  marked_attendance             BatchAttendance[]
+  approved_transfers            CourseTransfer[]
+  placement_confirmations       PlacementProfile[] @relation("PlacementTrainer")
+  placement_reviews             PlacementProfile[] @relation("PlacementReviewer")
+  placement_notifications       PlacementNotification[]
   payments                      Payment[]            @relation("PaymentRecorder")
   audit_events                  Audit[]              @relation("AuditActor")
   accounts                      CrmAccount[]         @relation("AccountOwner")
@@ -78,6 +84,7 @@ model Course {
   fee        Int
   leads      Lead[]
   enrolments Enrolment[]
+  batches    Batch[]
 
   @@map("courses")
 }
@@ -141,6 +148,12 @@ model Enrolment {
   counsellor_id  Int
   batch          String
   batch_timing   String            @default("")
+  batch_id       Int?
+  enrolment_status String          @default("Active")
+  outgoing_transfer CourseTransfer? @relation("TransferSource")
+  incoming_transfer CourseTransfer? @relation("TransferTarget")
+  placement_profile PlacementProfile?
+  placement_notifications PlacementNotification[]
   start_date     String
   total_fee      Int
   progress       Int               @default(0)
@@ -152,12 +165,109 @@ model Enrolment {
   course         Course            @relation(fields: [course_id], references: [id])
   counsellor     User              @relation("EnrolmentCounsellor", fields: [counsellor_id], references: [id])
   trainer        User?             @relation("EnrolmentTrainer", fields: [trainer_id], references: [id])
+  scheduled_batch Batch?            @relation(fields: [batch_id], references: [id])
+  attendance     BatchAttendance[]
   payments       Payment[]
   crm_deal       CrmDealEnrolment?
   learning_tasks LearningTask[]
   learning_messages LearningMessage[]
 
+  @@unique([student_id, batch_id])
+  @@index([batch_id])
   @@map("enrolments")
+}
+
+model Batch {
+  id          Int         @id @default(autoincrement())
+  name        String      @unique
+  course_id   Int
+  trainer_id  Int
+  start_date  String
+  class_days  String
+  start_time  String
+  end_time    String
+  capacity    Int
+  status      String      @default("Active")
+  created_at  String      @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  course      Course      @relation(fields: [course_id], references: [id])
+  trainer     User        @relation("BatchTrainer", fields: [trainer_id], references: [id])
+  enrolments  Enrolment[]
+  attendance  BatchAttendance[]
+
+  @@index([trainer_id])
+  @@map("batches")
+}
+
+model BatchAttendance {
+  id           Int       @id @default(autoincrement())
+  batch_id     Int
+  enrolment_id Int
+  class_date   String
+  status       String
+  marked_by    Int
+  updated_at   String    @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  batch        Batch     @relation(fields: [batch_id], references: [id])
+  enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
+  marker       User      @relation(fields: [marked_by], references: [id])
+
+  @@unique([batch_id, enrolment_id, class_date], map: "batch_attendance_unique")
+  @@index([enrolment_id])
+  @@map("batch_attendance")
+}
+
+model CourseTransfer {
+  id                    Int       @id @default(autoincrement())
+  source_enrolment_id    Int       @unique
+  target_enrolment_id    Int       @unique
+  credit                Int
+  reason                String
+  approved_by           Int
+  created_at            String    @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  source                Enrolment @relation("TransferSource", fields: [source_enrolment_id], references: [id])
+  target                Enrolment @relation("TransferTarget", fields: [target_enrolment_id], references: [id])
+  approver              User      @relation(fields: [approved_by], references: [id])
+
+  @@map("course_transfers")
+}
+
+model PlacementProfile {
+  id                    Int @id @default(autoincrement())
+  enrolment_id          Int @unique
+  skills                String @default("")
+  resume_name           String @default("")
+  resume_content        Bytes?
+  project_url           String @default("")
+  project_status        String @default("Not submitted")
+  assessment_score      Int?
+  assessment_result     String @default("Pending")
+  training_notes        String @default("")
+  training_confirmed_by Int?
+  training_confirmed_at String?
+  readiness             String @default("Draft")
+  mock_result           String @default("Not conducted")
+  mock_link             String @default("")
+  review_notes          String @default("")
+  reviewed_by           Int?
+  ready_at              String?
+  revision              Int @default(1)
+  updated_at            String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  enrolment             Enrolment @relation(fields: [enrolment_id], references: [id])
+  confirmer             User? @relation("PlacementTrainer", fields: [training_confirmed_by], references: [id])
+  reviewer              User? @relation("PlacementReviewer", fields: [reviewed_by], references: [id])
+  @@map("placement_profiles")
+}
+
+model PlacementNotification {
+  id           Int @id @default(autoincrement())
+  user_id      Int
+  enrolment_id Int
+  message      String
+  created_at   String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  read_at      String?
+  recipient    User @relation(fields: [user_id], references: [id])
+  enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
+  @@index([user_id])
+  @@map("placement_notifications")
 }
 
 model Payment {

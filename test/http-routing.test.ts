@@ -47,6 +47,54 @@ async function request(path: string, options: { method?: string; body?: unknown;
   return { status: response.status, body: await response.json() };
 }
 
+test('attendance routes enforce their own permission instead of batch management writes', async () => {
+  const original = user;
+  try {
+    user = { ...original, id: 4, role: 'counsellor', access_profile: 'trainer' };
+    // Reaching the service returns its missing-batch 404, rather than an ACL 403.
+    assert.equal((await request('/api/batches/10/attendance?date=2020-01-03')).status, 404);
+    assert.equal((await request('/api/batches/10', { method: 'PATCH', body: {} })).status, 403);
+    for (const member of [
+      { role: 'counsellor', access_profile: 'counsellor' },
+      { role: 'student', access_profile: 'student' },
+      { role: 'admin', access_profile: 'finance' },
+    ]) {
+      user = { ...original, ...member };
+      assert.equal((await request('/api/batches/10/attendance?date=2020-01-03')).status, 403);
+      assert.equal((await request('/api/batches/10/attendance', { method: 'PUT', body: {} })).status, 403);
+    }
+  } finally { user = original; }
+});
+
+test('course transfer endpoint is restricted to administrator approval permission', async () => {
+  const original = user;
+  try {
+    for (const member of [{ role: 'counsellor', access_profile: 'counsellor' }, { role: 'admin', access_profile: 'finance' }, { role: 'admin', access_profile: 'sales_manager' }, { role: 'student', access_profile: 'student' }]) {
+      user = { ...original, ...member };
+      assert.equal((await request('/api/enrolments/1/transfer', { method: 'POST', body: {} })).status, 403);
+    }
+    user = original;
+    assert.equal((await request('/api/enrolments/1/transfer', { method: 'POST', body: {} })).status, 400);
+  } finally { user = original; }
+});
+
+test('placement routes require access and forbid cross-role profile edits', async () => {
+  const original = user;
+  try {
+    for (const member of [{ role: 'counsellor', access_profile: 'counsellor' }, { role: 'admin', access_profile: 'finance' }]) {
+      user = { ...original, ...member };
+      assert.equal((await request('/api/placements')).status, 403);
+      assert.equal((await request('/api/placements/7/resume')).status, 403);
+    }
+    user = { ...original, role: 'student', access_profile: 'student' };
+    assert.equal((await request('/api/placements/7/review', { method: 'PUT', body: {} })).status, 403);
+    user = { ...original, access_profile: 'placement' };
+    assert.equal((await request('/api/placements/7/student', { method: 'PUT', body: {} })).status, 403);
+    assert.equal((await request('/api/placements/7/training', { method: 'PUT', body: {} })).status, 403);
+    assert.equal((await request('/api/placements')).status, 200);
+  } finally { user = original; }
+});
+
 test('feature routers preserve the HTTP contract after reorganization', async t => {
   await t.test('business activity excludes access and export events from counts, pages and exports', async () => {
     for (const path of ['/api/audit', '/api/audit?export=1']) {

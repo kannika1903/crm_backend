@@ -15,7 +15,7 @@
     "seed:trainer": "tsx src/database/seeds/seed-trainer.ts",
     "bootstrap": "tsx src/database/bootstrap.ts",
     "test": "node scripts/run-tests.mjs",
-    "test:smoke": "node --import tsx --test test/http-routing.test.ts test/error-handler.test.ts",
+    "test:smoke": "node --import tsx --test test/http-routing.test.ts test/error-handler.test.ts test/enrolment-selection.test.ts test/batches.test.ts test/attendance.test.ts test/deal-protection.test.ts test/course-transfers.test.ts test/placements.test.ts",
     "test:typecheck": "tsc -p test/tsconfig.json",
     "prisma:deploy": "prisma migrate deploy --schema prisma/schema.prisma",
     "prisma:generate": "prisma generate",

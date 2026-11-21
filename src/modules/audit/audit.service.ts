@@ -3,8 +3,12 @@ import * as repository from './audit.repository.js';
 
 import { HttpError } from '../../shared/validation.js';
 const fields = {
+    placement_profile: ['enrolment_id', 'skills', 'resume_name', 'project_url', 'project_status', 'assessment_score', 'assessment_result', 'training_notes', 'training_confirmed_by', 'training_confirmed_at', 'readiness', 'mock_result', 'mock_link', 'review_notes', 'reviewed_by', 'ready_at', 'revision'],
+    course_transfer: ['source_enrolment_id', 'target_enrolment_id', 'credit', 'reason'],
+    attendance: ['batch_id', 'enrolment_id', 'class_date', 'status'],
+    batch: ['name', 'course_id', 'trainer_id', 'start_date', 'class_days', 'start_time', 'end_time', 'capacity', 'status'],
     lead: ['name', 'course_id', 'counsellor_id', 'source', 'mode', 'status', 'follow_up', 'company', 'designation', 'industry', 'rating', 'employee_count', 'annual_revenue'],
-    enrolment: ['student_id', 'lead_id', 'course_id', 'counsellor_id', 'trainer_id', 'batch', 'start_date', 'total_fee', 'progress', 'placement'],
+    enrolment: ['student_id', 'lead_id', 'course_id', 'counsellor_id', 'trainer_id', 'batch', 'batch_id', 'batch_timing', 'start_date', 'total_fee', 'progress', 'placement', 'enrolment_status'],
     payment: ['enrolment_id', 'amount', 'method', 'reference'],
     course: ['name', 'category', 'duration', 'fee'],
     user: ['name', 'role', 'active'],
@@ -15,7 +19,7 @@ const fields = {
     learning_task: ['title', 'student_id', 'trainer_id', 'enrolment_id', 'assigned_on', 'due_date', 'priority', 'status', 'revision'],
 };
 export async function recordAudit(user, action, entity, id, options = {}) {
-    const tables = { lead: 'leads', enrolment: 'enrolments', payment: 'payments', course: 'courses', user: 'users', contact: 'crm_contacts', account: 'crm_accounts', deal: 'crm_deals', activity: 'crm_activities', learning_task: 'learning_tasks' };
+    const tables = { batch: 'batches', lead: 'leads', enrolment: 'enrolments', payment: 'payments', course: 'courses', user: 'users', contact: 'crm_contacts', account: 'crm_accounts', deal: 'crm_deals', activity: 'crm_activities', learning_task: 'learning_tasks' };
     const after = options.after ?? (tables[entity] ? (await repository.findAuditRecord(tables, entity, id)) : {}) ?? {};
     const changes = (fields[entity] ?? []).filter(field => (field in after || field in (options.before ?? {})) && options.before?.[field] !== after[field]).map(field => ({ field, before: options.before?.[field] ?? null, after: after[field] ?? null }));
     // Only allowlisted business fields enter the log; request bodies and credentials never do.

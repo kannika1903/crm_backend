@@ -21,5 +21,5 @@ export function findEnrolment(...values: unknown[]) {
 }
 
 export function updateCourseProgress(...values: unknown[]) {
-    return db.execute('UPDATE enrolments SET progress=? WHERE id=? AND trainer_id=?', ...values);
+    return db.execute("UPDATE enrolments SET progress=? WHERE id=? AND trainer_id=? AND enrolment_status='Active'", ...values);
 }

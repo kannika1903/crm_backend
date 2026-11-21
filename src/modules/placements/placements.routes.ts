@@ -1,0 +1,12 @@
+import { Router } from 'express';
+import * as controller from './placements.controller.js';
+const router = Router();
+router.get('/', controller.list);
+router.get('/notifications', controller.notifications);
+router.post('/notifications/read', controller.readNotification);
+router.get('/:id', controller.get);
+router.get('/:id/resume', controller.download);
+router.put('/:id/student', controller.student);
+router.put('/:id/training', controller.training);
+router.put('/:id/review', controller.review);
+export default router;
