@@ -7,26 +7,32 @@ import { hashPassword, transaction } from '../../database/db.js';
 import { CLOSED_LEAD_STATUSES } from '../leads/lead-statuses.js';
 
 import { fail, str, integer, date } from '../../shared/validation.js';
-import { ownedLead } from '../../shared/records.service.js';
+import { course, ownedLead } from '../../shared/records.service.js';
 
 import { recordAudit as audit } from '../audit/audit.service.js';
+import { admissionBatch, batchTiming } from '../batches/batches.service.js';
+import { attachEnrolment } from '../batches/batches.repository.js';
 
 export async function enrolLead(input) {
     const lead = await ownedLead(input);
     const b = input.body;
     if (CLOSED_LEAD_STATUSES.includes(lead.status) || lead.converted_at)
         fail(409, 'Only active, unconverted leads can be enrolled.');
-    const batch = str(b.batch, 'Batch', 100), start = date(b.start_date, 'Start date'), fee = integer(b.total_fee, 'Total fee');
+    const courseId = await course(b.course_id === undefined ? lead.course_id : b.course_id);
+    const shared = b.batch_id !== undefined && b.batch_id !== null && b.batch_id !== '';
+    const batch = shared ? '' : str(b.batch, 'Batch', 100), start = shared ? '' : date(b.start_date, 'Start date'), fee = integer(b.total_fee, 'Total fee');
     const payment = initialPayment(b, fee, input.user);
     const password = str(b.password, 'Student temporary password');
     if (password.length < 12)
         fail(400, 'Student password must contain at least 12 characters.');
     const id = await transaction(async () => {
+        const selectedBatch = await admissionBatch(b, courseId);
         let student = (await repository.findExistingUser(lead.email));
         if (student)
             fail(409, 'An account with this email already exists. Contact the administrator.');
         const result = (await repository.insertStudent(lead.name, lead.email, hashPassword(password)));
-        const enrolment = (await repository.insertEnrolment(Number(result.id), lead.id, lead.course_id, lead.counsellor_id, batch, start, fee));
+        const enrolment = (await repository.insertEnrolment(Number(result.id), lead.id, courseId, lead.counsellor_id, selectedBatch?.name ?? batch, selectedBatch?.start_date ?? start, fee));
+        if (selectedBatch) await attachEnrolment(Number(enrolment.id), selectedBatch, batchTiming(selectedBatch));
         await saveInitialPayment(Number(enrolment.id), payment, input.user);
         (await repository.markLeadConverted(lead.id));
         await audit(input.user, 'Student enrolled', 'enrolment', Number(enrolment.id));

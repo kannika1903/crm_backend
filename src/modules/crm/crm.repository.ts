@@ -11,6 +11,9 @@ export function findOwnedAccountRelation(...values: unknown[]) {
 export function findRecord(table: any, ...values: unknown[]) {
     return db.get(`SELECT * FROM ${table} WHERE id=?`, ...values);
 }
+export function lockDeal(value: number) {
+    return db.get('SELECT * FROM crm_deals WHERE id=? FOR UPDATE', value);
+}
 
 export function listOwners(...values: unknown[]) {
     return db.all("SELECT id,name,role FROM users WHERE active=1 AND role IN ('admin','counsellor') AND access_profile IN ('','administrator','sales_manager','counsellor') ORDER BY name", ...values);

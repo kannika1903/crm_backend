@@ -76,7 +76,7 @@ export function sendMessage(messageId: string, enrolmentId: number, senderId: nu
     return db.all(`WITH sent AS (
       INSERT INTO learning_messages (id,enrolment_id,sender_id,student_id,subject,body,message_type,leave_from,leave_to)
       SELECT ?,e.id,?,e.student_id,?,?,?,?,? FROM enrolments e JOIN users u ON u.id=e.student_id
-      WHERE e.id=? AND u.active=1 AND u.role='student' AND (? OR e.trainer_id=?) RETURNING id
+      WHERE e.id=? AND e.enrolment_status='Active' AND u.active=1 AND u.role='student' AND (? OR e.trainer_id=?) RETURNING id
     ), saved_files AS (
       INSERT INTO learning_message_files (id,message_id,name,size,content)
       SELECT f->>'id',sent.id,f->>'name',(f->>'size')::integer,decode(f->>'data','base64')
@@ -94,7 +94,7 @@ export function findMessageFile(fileId: string) {
 export function sendAnnouncement(seed: string, senderId: number, canManage: boolean, scope: string, enrolmentId: number | null, subject: string, body: string, files: Array<{id:string;name:string;content:Buffer}>) {
     return db.all(`WITH eligible AS (
       SELECT e.id,e.student_id FROM enrolments e JOIN users u ON u.id=e.student_id
-      WHERE u.active=1 AND u.role='student' AND (? OR e.trainer_id=?)
+      WHERE e.enrolment_status='Active' AND u.active=1 AND u.role='student' AND (? OR e.trainer_id=?)
         AND (?='all' OR (e.course_id,e.batch)=(SELECT b.course_id,b.batch FROM enrolments b WHERE b.id=? AND (? OR b.trainer_id=?)))
     ), sent AS (
       INSERT INTO learning_messages (id,enrolment_id,sender_id,student_id,subject,body,message_type)
@@ -114,7 +114,7 @@ export function markMessageRead(messageId: string, studentId: number) {
 }
 
 export function findTask(...values: unknown[]) {
-    return db.get(`SELECT t.*,s.name student,r.name trainer,c.name course,e.batch FROM learning_tasks t JOIN users s ON s.id=t.student_id JOIN users r ON r.id=t.trainer_id JOIN enrolments e ON e.id=t.enrolment_id JOIN courses c ON c.id=e.course_id WHERE t.id=?`, ...values);
+    return db.get(`SELECT t.*,s.name student,r.name trainer,c.name course,e.batch,e.enrolment_status FROM learning_tasks t JOIN users s ON s.id=t.student_id JOIN users r ON r.id=t.trainer_id JOIN enrolments e ON e.id=t.enrolment_id JOIN courses c ON c.id=e.course_id WHERE t.id=?`, ...values);
 }
 
 export function insertEvent(...values: unknown[]) {
@@ -126,7 +126,7 @@ export function updateTaskStatus(...values: unknown[]) {
 }
 
 export function listTasks(scope: any, ...values: unknown[]) {
-    return db.all(`SELECT t.*,s.name student,r.name trainer,c.name course,e.batch,(SELECT COUNT(*) FROM learning_submissions x WHERE x.task_id=t.id) submission_count FROM learning_tasks t JOIN users s ON s.id=t.student_id JOIN users r ON r.id=t.trainer_id JOIN enrolments e ON e.id=t.enrolment_id JOIN courses c ON c.id=e.course_id ${scope} ORDER BY t.due_date,t.id DESC`, ...values);
+    return db.all(`SELECT t.*,s.name student,r.name trainer,c.name course,e.batch,(SELECT COUNT(*) FROM learning_submissions x WHERE x.task_id=t.id) submission_count FROM learning_tasks t JOIN users s ON s.id=t.student_id JOIN users r ON r.id=t.trainer_id JOIN enrolments e ON e.id=t.enrolment_id JOIN courses c ON c.id=e.course_id ${scope || 'WHERE TRUE'} AND e.enrolment_status='Active' ORDER BY t.due_date,t.id DESC`, ...values);
 }
 
 export function listEvents(scope: any, ...values: unknown[]) {
@@ -134,16 +134,16 @@ export function listEvents(scope: any, ...values: unknown[]) {
 }
 
 export function listRoster(canManage: boolean, ...values: unknown[]) {
-    return db.all(`SELECT e.id,e.student_id,e.trainer_id,s.name student,s.email,c.name course,e.batch,e.batch_timing,e.progress,e.placement,e.start_date,r.name trainer FROM enrolments e JOIN users s ON s.id=e.student_id JOIN courses c ON c.id=e.course_id LEFT JOIN users r ON r.id=e.trainer_id WHERE s.active=1 ${canManage ? '' : 'AND e.trainer_id=?'} ORDER BY s.name,c.name`, ...values);
+    return db.all(`SELECT e.id,e.student_id,e.trainer_id,e.batch_id,s.name student,s.email,c.name course,e.course_id,e.batch,e.batch_timing,e.progress,e.placement,e.start_date,r.name trainer FROM enrolments e JOIN users s ON s.id=e.student_id JOIN courses c ON c.id=e.course_id LEFT JOIN users r ON r.id=e.trainer_id WHERE s.active=1 AND e.enrolment_status='Active' ${canManage ? '' : 'AND e.trainer_id=?'} ORDER BY s.name,c.name`, ...values);
 }
 
 export function findAssignedEnrolment(enrolmentId: number, trainerId: number) {
     return db.get(`SELECT e.* FROM enrolments e JOIN users s ON s.id=e.student_id
-      WHERE e.id=? AND e.trainer_id=? AND s.active=1 AND s.role='student' FOR UPDATE OF e`,enrolmentId,trainerId);
+      WHERE e.id=? AND e.trainer_id=? AND e.enrolment_status='Active' AND s.active=1 AND s.role='student' FOR UPDATE OF e`,enrolmentId,trainerId);
 }
 
 export function updateAssignedProgress(progress: number, enrolmentId: number, trainerId: number) {
-    return db.all(`UPDATE enrolments e SET progress=? WHERE e.id=? AND e.trainer_id=?
+    return db.all(`UPDATE enrolments e SET progress=? WHERE e.id=? AND e.trainer_id=? AND e.enrolment_status='Active'
       AND EXISTS (SELECT 1 FROM users s WHERE s.id=e.student_id AND s.active=1 AND s.role='student') RETURNING e.id`,progress,enrolmentId,trainerId);
 }
 
@@ -152,7 +152,7 @@ export function listTrainers(...values: unknown[]) {
 }
 
 export function findEnrolment(...values: unknown[]) {
-    return db.get('SELECT id FROM enrolments WHERE id=?', ...values);
+    return db.get('SELECT id,batch_id FROM enrolments WHERE id=?', ...values);
 }
 
 export function findAssignableTrainer(...values: unknown[]) {
@@ -164,7 +164,7 @@ export function updateTrainer(...values: unknown[]) {
 }
 
 export function findStudentEnrolment(...values: unknown[]) {
-    return db.get('SELECT e.*,u.active FROM enrolments e JOIN users u ON u.id=e.student_id WHERE e.id=?', ...values);
+    return db.get("SELECT e.*,u.active FROM enrolments e JOIN users u ON u.id=e.student_id WHERE e.id=? AND e.enrolment_status='Active'", ...values);
 }
 
 export function findActiveTrainer(...values: unknown[]) {

@@ -1,4 +1,4 @@
-// @ts-nocheck
+ // @ts-nocheck
 import { HttpError } from '../shared/validation.js';
 export const errorHandler = async (error, _req, res, _next) => {
     if (error.type === 'entity.too.large') {

@@ -18,6 +18,7 @@ export async function recordPayment(input) {
         const enrolment = (await repository.findEnrolmentBalance(id));
         if (!enrolment)
             fail(404, 'Enrolment not found.');
+        if (enrolment.enrolment_status === 'Transferred') fail(409, 'This enrolment was transferred. Record payments against the new course enrolment.');
         if (amount > enrolment.total_fee - enrolment.paid)
             fail(400, 'Amount exceeds the outstanding balance.');
         const p = (await repository.insertPayment(id, amount, method, reference, input.user.id));

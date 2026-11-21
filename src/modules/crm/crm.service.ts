@@ -3,6 +3,8 @@ import * as repository from './crm.repository.js';
 import { allowed, filterCrmWorkspace } from '../../middleware/access.js';
 import { transaction, hashPassword } from '../../database/db.js';
 import { initialPayment, saveInitialPayment } from '../payments/initial-payment.js';
+import { admissionBatch, batchTiming } from '../batches/batches.service.js';
+import { attachEnrolment } from '../batches/batches.repository.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { EDITABLE_LEAD_STATUSES, CLOSED_LEAD_STATUSES } from '../leads/lead-statuses.js';
 import { fail, text, id, amount, day, choice, activityTime, email, phone, website } from './crm.validation.js';
@@ -27,6 +29,12 @@ async function record(entity, value, user, edit = false) {
     return row;
 }
 async function audit(user, action, entity, recordId, before) { await recordAudit(user, action, entity, recordId, before ? { before } : {}); }
+async function editableDeal(value, user) {
+    const deal = await repository.lockDeal(id(value));
+    if (!deal || !await canRead('deal', deal, user)) fail(404, 'Record not found.');
+    if (await repository.findDealEnrolmentLink(deal.id)) fail(409, 'This deal already has a student enrolment and cannot be edited. Record payments separately in Fees & payments.');
+    return deal;
+}
 export async function getCrmWorkspace(user) {
     if (user.role === 'student')
         return {};
@@ -65,6 +73,7 @@ async function saveRecord(entity, input, existing) {
         let recordId;
         if (existing) {
             recordId = Number(existing.id);
+            if (entity === 'deal') await editableDeal(recordId, input.user);
             (await repository.updateRecord(tables, entity, columns, ...values, recordId));
         }
         else
@@ -209,8 +218,12 @@ export async function bulkUpdateLeads(input) {
 export async function createRecord(input, entity) { return await saveRecord(entity, input); }
 export async function updateRecord(input, entity) { return await saveRecord(entity, input, await record(entity, input.params.id, input.user, true)); }
 export async function updateDealStage(input) {
-    const row = await record('deal', input.params.id, input.user, true), stage = choice(input.body.stage, dealStages);
-    await transaction(async () => { (await repository.updateDealStage(stage, row.id)); await audit(input.user, `Deal moved to ${stage}`, 'deal', row.id, row); });
+    const stage = choice(input.body.stage, dealStages);
+    await transaction(async () => {
+        const row = await editableDeal(input.params.id, input.user);
+        await repository.updateDealStage(stage, row.id);
+        await audit(input.user, `Deal moved to ${stage}`, 'deal', row.id, row);
+    });
     return { ok: true };
 }
 export async function getDealEnrolment(input) {
@@ -229,11 +242,17 @@ export async function enrolDeal(input) {
     const courseId = id(b.course_id, 'course');
     if (!(await repository.findEnrolmentCourse(courseId)))
         fail(400, 'Select a valid course.');
-    const batch = text(b.batch, 'batch', 100), start = day(b.start_date), fee = amount(b.total_fee);
+    const shared = b.batch_id !== undefined && b.batch_id !== null && b.batch_id !== '';
+    const batch = shared ? '' : text(b.batch, 'batch', 100), start = shared ? '' : day(b.start_date), fee = amount(b.total_fee);
     if (fee < 1)
         fail(400, 'Course fee must be at least one rupee.');
     const payment = initialPayment(b, fee, input.user);
     const result = await transaction(async () => {
+        // Share the deal lock with edits so enrolment cannot race a stage change.
+        const current = await editableDeal(deal.id, input.user);
+        if (current.stage !== 'Closed won') fail(409, 'Only closed-won deals can create a course enrolment.');
+        if (current.contact_id !== deal.contact_id || current.owner_id !== deal.owner_id) fail(409, 'This deal changed. Refresh it before enrolling the student.');
+        const selectedBatch = await admissionBatch(b, courseId);
         let student = (await repository.findEnrolmentUser(contact.email));
         if (student && (student.role !== 'student' || !student.active))
             fail(409, 'Contact email belongs to an inactive or staff account.');
@@ -247,7 +266,8 @@ export async function enrolDeal(input) {
         }
         const source = (await repository.findDealSourceLead(deal.id));
         const leadId = source && !(await repository.findExistingLeadEnrolment(Number(source.lead_id))) ? Number(source.lead_id) : null;
-        const enrolmentId = Number((await repository.insertEnrolment(Number(student.id), leadId, courseId, deal.owner_id, batch, start, fee)).id);
+        const enrolmentId = Number((await repository.insertEnrolment(Number(student.id), leadId, courseId, deal.owner_id, selectedBatch?.name ?? batch, selectedBatch?.start_date ?? start, fee)).id);
+        if (selectedBatch) await attachEnrolment(enrolmentId, selectedBatch, batchTiming(selectedBatch));
         await saveInitialPayment(enrolmentId, payment, input.user);
         (await repository.insertDealEnrolmentLink(deal.id, enrolmentId));
         await audit(input.user, 'Student enrolled from deal', 'enrolment', enrolmentId);

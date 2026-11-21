@@ -19,9 +19,13 @@ async function task(value, user) {
         fail(404, 'Assignment not found.');
     return row;
 }
-function trainer(row, user) { if (!isAdmin(user) && row.trainer_id !== user.id)
+function trainer(row, user) {
+    if (row.enrolment_status === 'Transferred') fail(409, 'This enrolment was transferred. Its assignments are read only.');
+    if (!isAdmin(user) && row.trainer_id !== user.id)
     fail(403, 'Only the assigned trainer can review this task.'); }
-function student(row, user) { if (user.role !== 'student' || row.student_id !== user.id)
+function student(row, user) {
+    if (row.enrolment_status === 'Transferred') fail(409, 'This enrolment was transferred. Its assignments are read only.');
+    if (user.role !== 'student' || row.student_id !== user.id)
     fail(403, 'Only the assigned student can submit this task.'); }
 function revision(row, value) { if (row.revision !== id(value))
     fail(409, 'This task has changed. Reopen it to see the latest version.'); }
@@ -162,8 +166,10 @@ export async function assignTrainer(input) {
         fail(403, 'Administrator access is required to assign trainers.');
     const enrolmentId = id(input.params.id), trainerId = id(input.body.trainer_id);
     const batchTiming = input.body.batch_timing === undefined ? null : text(input.body.batch_timing, 'batch timing', 100, false);
-    if (!(await repository.findEnrolment(enrolmentId)))
+    const enrolment = await repository.findEnrolment(enrolmentId);
+    if (!enrolment)
         fail(404, 'Enrolment not found.');
+    if (enrolment.batch_id) fail(409, 'Manage this enrolment trainer and timetable from Batches.');
     if (!(await repository.findAssignableTrainer(trainerId)))
         fail(400, 'Choose an active trainer.');
     await transaction(async () => { (await repository.updateTrainer(trainerId, batchTiming, enrolmentId)); await recordAudit(input.user, 'Trainer assigned', 'enrolment', enrolmentId); });
