@@ -28,6 +28,8 @@ model User {
   placement_confirmations       PlacementProfile[] @relation("PlacementTrainer")
   placement_reviews             PlacementProfile[] @relation("PlacementReviewer")
   placement_notifications       PlacementNotification[]
+  prepared_demos                RecordedDemoShare[] @relation("DemoCreator")
+  sent_demos                    RecordedDemoShare[] @relation("DemoSender")
   payments                      Payment[]            @relation("PaymentRecorder")
   audit_events                  Audit[]              @relation("AuditActor")
   accounts                      CrmAccount[]         @relation("AccountOwner")
@@ -124,6 +126,7 @@ model Lead {
   enrolment           Enrolment?
   conversion          CrmConversion?
   website_submissions WebsiteSubmission[]
+  recorded_demos      RecordedDemoShare[]
 
   @@map("leads")
 }
@@ -268,6 +271,36 @@ model PlacementNotification {
   enrolment    Enrolment @relation(fields: [enrolment_id], references: [id])
   @@index([user_id])
   @@map("placement_notifications")
+}
+
+model RecordedDemoShare {
+  id               Int @id @default(autoincrement())
+  lead_id          Int
+  created_by       Int
+  recipient_email  String
+  recording_title  String
+  recording_url    String
+  personal_message String @default("")
+  status           String @default("Prepared")
+  created_at       String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  sent_at          String?
+  sent_by          Int?
+  request_key      String? @unique
+  lead             Lead @relation(fields: [lead_id], references: [id])
+  creator          User @relation("DemoCreator", fields: [created_by], references: [id])
+  sender           User? @relation("DemoSender", fields: [sent_by], references: [id])
+  delivery         RecordedDemoDelivery?
+  @@index([lead_id])
+  @@map("recorded_demo_shares")
+}
+model RecordedDemoDelivery {
+  share_id      Int @id
+  status        String
+  provider_id   String?
+  error_message String @default("")
+  updated_at    String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  share         RecordedDemoShare @relation(fields: [share_id], references: [id])
+  @@map("recorded_demo_deliveries")
 }
 
 model Payment {

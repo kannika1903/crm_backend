@@ -1,11 +1,11 @@
 import type { Request, Response, NextFunction } from 'express';
 
-const salesWrite = ['leads','contacts','accounts','deals','activities','students'];
-const sales = ['leads','contacts','accounts','deals','activities','reports','forecasts','followups'];
+const salesWrite = ['leads','contacts','accounts','deals','activities','students','recorded_demos'];
+const sales = ['leads','contacts','accounts','deals','activities','reports','forecasts','followups','recorded_demos'];
 export const ACCESS_PROFILES = {
   administrator: {name:'Administrator', role:'admin', modules:[...sales,'catalogue','batches','attendance','transfers','placements','students','learning','fees','course_tracking','team','audit'], write:[...salesWrite,'learning','fees','team','audit','catalogue','batches','attendance','transfers','placements'], actions:['export','reassign','convert','enrol']},
   sales_manager: {name:'Sales Manager', role:'admin', modules:[...sales,'students'], write:salesWrite, actions:['export','reassign','convert','enrol']},
-  counsellor: {name:'Counsellor / Sales Executive', role:'counsellor', modules:['leads','contacts','accounts','deals','activities','followups','catalogue','batches','students','fees','course_tracking'], write:[...salesWrite,'fees'], actions:['convert','enrol']},
+  counsellor: {name:'Counsellor / Sales Executive', role:'counsellor', modules:['leads','contacts','accounts','deals','activities','followups','catalogue','batches','students','fees','course_tracking','recorded_demos'], write:[...salesWrite,'fees'], actions:['convert','enrol']},
   marketing: {name:'Marketing Executive', role:'counsellor', modules:['leads','activities','followups','reports'], write:['leads','activities'], actions:[]},
   finance: {name:'Finance Officer', role:'admin', modules:['students','fees'], write:['fees'], actions:[]},
   placement: {name:'Placement Officer', role:'admin', modules:['students','course_tracking','placements'], write:['placements'], actions:[]},
@@ -44,7 +44,8 @@ export function enforceAccess(req:Request,res:Response,next:NextFunction) {
     next();return;
   }
   let module='';
-  if(path==='/placements'||path.startsWith('/placements/'))module='placements';
+  if(path==='/recorded-demos'||path.startsWith('/recorded-demos/'))module='recorded_demos';
+  else if(path==='/placements'||path.startsWith('/placements/'))module='placements';
   else if(/^\/enrolments\/[^/]+\/transfer$/.test(path))module='transfers';
   else if(/^\/batches\/[^/]+\/attendance$/.test(path))module='attendance';
   else if(path==='/learning'||path.startsWith('/learning/'))module='learning';
