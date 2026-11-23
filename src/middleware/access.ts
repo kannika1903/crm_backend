@@ -54,6 +54,7 @@ export function enforceAccess(req:Request,res:Response,next:NextFunction) {
   else if(path.startsWith('/audit'))module='audit';
   else if(path.startsWith('/courses'))module='catalogue';
   else if(path==='/payments')module='fees';
+  else if(path==='/recorded-demos'||path.startsWith('/recorded-demos/'))module='recorded_demos';
   else if(path.startsWith('/enrolments/'))module='course_tracking';
   else if(/^\/leads\/\d+\/enrol$/.test(path))module='students';
   else if(path.startsWith('/leads'))module='leads';

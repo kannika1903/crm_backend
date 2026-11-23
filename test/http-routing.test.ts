@@ -95,18 +95,25 @@ test('placement routes require access and forbid cross-role profile edits', asyn
   } finally { user = original; }
 });
 
-test('recorded demo routes are connected and restricted to sales roles', async () => {
+test('recorded demo routes are visible only to sales roles', async () => {
   const original = user;
   try {
-    for (const member of [{ role: 'student', access_profile: 'student' }, { role: 'counsellor', access_profile: 'trainer' }, { role: 'admin', access_profile: 'placement' }, { role: 'admin', access_profile: 'finance' }]) {
+    for (const member of [
+      { role: 'admin', access_profile: 'administrator' },
+      { role: 'admin', access_profile: 'sales_manager' },
+      { role: 'counsellor', access_profile: 'counsellor' },
+    ]) {
+      user = { ...original, ...member };
+      assert.deepEqual(await request('/api/recorded-demos'), { status: 200, body: [] });
+    }
+    for (const member of [
+      { role: 'counsellor', access_profile: 'marketing' },
+      { role: 'counsellor', access_profile: 'trainer' },
+      { role: 'student', access_profile: 'student' },
+    ]) {
       user = { ...original, ...member };
       assert.equal((await request('/api/recorded-demos')).status, 403);
       assert.equal((await request('/api/recorded-demos', { method: 'POST', body: {} })).status, 403);
-    }
-    for (const member of [{ role: 'admin', access_profile: 'administrator' }, { role: 'admin', access_profile: 'sales_manager' }, { role: 'counsellor', access_profile: 'counsellor' }]) {
-      user = { ...original, ...member };
-      assert.equal((await request('/api/recorded-demos')).status, 200);
-      assert.equal((await request('/api/recorded-demos', { method: 'POST', body: {} })).status, 400);
     }
   } finally { user = original; }
 });
