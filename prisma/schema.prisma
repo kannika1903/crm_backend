@@ -28,8 +28,6 @@ model User {
   placement_confirmations       PlacementProfile[] @relation("PlacementTrainer")
   placement_reviews             PlacementProfile[] @relation("PlacementReviewer")
   placement_notifications       PlacementNotification[]
-  prepared_demos                RecordedDemoShare[] @relation("DemoCreator")
-  sent_demos                    RecordedDemoShare[] @relation("DemoSender")
   payments                      Payment[]            @relation("PaymentRecorder")
   audit_events                  Audit[]              @relation("AuditActor")
   accounts                      CrmAccount[]         @relation("AccountOwner")
@@ -145,10 +143,13 @@ model RecordedDemoShare {
   created_at       String   @default(dbgenerated("CURRENT_TIMESTAMP::text"))
   sent_at          String?
   sent_by          Int?
+  request_key      String?  @unique
   lead             Lead     @relation(fields: [lead_id], references: [id])
   creator          User     @relation("RecordedDemoCreator", fields: [created_by], references: [id])
   sender           User?    @relation("RecordedDemoSender", fields: [sent_by], references: [id], onDelete: SetNull)
+  delivery         RecordedDemoDelivery?
 
+  @@index([lead_id])
   @@index([lead_id, created_at(sort: Desc), id(sort: Desc)])
   @@map("recorded_demo_shares")
 }
@@ -295,26 +296,6 @@ model PlacementNotification {
   @@map("placement_notifications")
 }
 
-model RecordedDemoShare {
-  id               Int @id @default(autoincrement())
-  lead_id          Int
-  created_by       Int
-  recipient_email  String
-  recording_title  String
-  recording_url    String
-  personal_message String @default("")
-  status           String @default("Prepared")
-  created_at       String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
-  sent_at          String?
-  sent_by          Int?
-  request_key      String? @unique
-  lead             Lead @relation(fields: [lead_id], references: [id])
-  creator          User @relation("DemoCreator", fields: [created_by], references: [id])
-  sender           User? @relation("DemoSender", fields: [sent_by], references: [id])
-  delivery         RecordedDemoDelivery?
-  @@index([lead_id])
-  @@map("recorded_demo_shares")
-}
 model RecordedDemoDelivery {
   share_id      Int @id
   status        String
