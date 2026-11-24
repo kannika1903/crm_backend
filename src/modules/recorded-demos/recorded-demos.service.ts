@@ -1,7 +1,8 @@
 import { db, transaction } from '../../database/db.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { HttpError, integer as numberInRange, str } from '../../shared/validation.js';
-import { sendRecordedDemoEmail } from './recorded-demos.mailer.js';
+import { GmailDeliveryError, isEmailDeliveryConfigured, sendRecordedDemoEmail } from './recorded-demos.mailer.js';
+import { randomUUID } from 'node:crypto';
 
 type User = { id: number; role: string; access_profile?: string; name?: string; email: string };
 type Input = { user: User; body: Record<string, unknown>; params?: Record<string, unknown> };
@@ -40,13 +41,14 @@ export async function listRecordedDemos(user: User, requestedLeadId?: unknown) {
     values.push(integer(requestedLeadId, 'Lead'));
   }
   return db.all(`SELECT r.id,r.lead_id,r.created_by,r.recipient_email,r.recording_title,r.recording_url,r.personal_message,
-    r.status,r.created_at,r.sent_at,r.sent_by,l.name lead_name,c.name course,creator.name created_by_name,sender.name sent_by_name
+    COALESCE(d.status,r.status) status,d.error_message,(d.status='Sending' AND d.updated_at::timestamptz < CURRENT_TIMESTAMP-INTERVAL '2 minutes') send_stale,
+    r.created_at,r.sent_at,r.sent_by,l.name lead_name,c.name course,creator.name created_by_name,sender.name sent_by_name
     FROM recorded_demo_shares r JOIN leads l ON l.id=r.lead_id JOIN courses c ON c.id=l.course_id
-    JOIN users creator ON creator.id=r.created_by LEFT JOIN users sender ON sender.id=r.sent_by
+    JOIN users creator ON creator.id=r.created_by LEFT JOIN users sender ON sender.id=r.sent_by LEFT JOIN recorded_demo_deliveries d ON d.share_id=r.id
     WHERE ${clauses.join(' AND ')} ORDER BY r.created_at DESC,r.id DESC`, ...values);
 }
 
-export async function createRecordedDemo(input: Input) {
+export async function createRecordedDemo(input: Input, deliver = sendRecordedDemoEmail) {
   if (!canManage(input.user)) fail(403, 'Recorded demos are available to administrators, sales managers and counsellors.');
   const leadId = integer(input.body.lead_id, 'Lead');
   const title = str(input.body.recording_title, 'Recording title', 160);
@@ -55,7 +57,11 @@ export async function createRecordedDemo(input: Input) {
     ? ''
     : str(input.body.personal_message, 'Personal message', 2000);
 
-  return transaction(async () => {
+  const requestKey = input.body.request_key === undefined ? randomUUID() : str(input.body.request_key, 'Request key', 36).toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(requestKey)) fail(400, 'Invalid recorded-demo request key.');
+  const configured = isEmailDeliveryConfigured();
+  // Persist before contacting Google. Never send email inside a database transaction.
+  const prepared = await transaction(async () => {
     const scope = leadScope(input.user);
     const lead = await db.get(`SELECT l.id,l.name,l.email,l.status,x.lead_id converted_at,c.name course
       FROM leads l JOIN courses c ON c.id=l.course_id LEFT JOIN crm_conversions x ON x.lead_id=l.id
@@ -64,34 +70,44 @@ export async function createRecordedDemo(input: Input) {
     if (lead.converted_at || ['Enrolled', 'Converted', 'Lost', 'Junk lead', 'Not interested'].includes(lead.status)) {
       fail(409, 'Recorded course demos can only be shared with an open, unenrolled lead.');
     }
+    const existing = await db.get(`SELECT r.id,r.lead_id,r.created_by,COALESCE(d.status,r.status) status,d.error_message
+      FROM recorded_demo_shares r LEFT JOIN recorded_demo_deliveries d ON d.share_id=r.id WHERE r.request_key=?`, requestKey);
+    if (existing) {
+      if (existing.created_by !== input.user.id || existing.lead_id !== lead.id) fail(409, 'This request key belongs to another recorded demo.');
+      return { id: Number(existing.id), status: String(existing.status), delivered: existing.status === 'Sent', reason: String(existing.error_message || 'This request is already recorded. Refresh the history to check its status.') };
+    }
     const inserted = await db.execute(`INSERT INTO recorded_demo_shares
-      (lead_id,created_by,recipient_email,recording_title,recording_url,personal_message)
-      VALUES (?,?,?,?,?,?)`, lead.id, input.user.id, lead.email, title, url, message);
+      (lead_id,created_by,recipient_email,recording_title,recording_url,personal_message,request_key)
+      VALUES (?,?,?,?,?,?,?)`, lead.id, input.user.id, lead.email, title, url, message, requestKey);
+    const shareId = Number(inserted.id);
+    if (!shareId) fail(500, 'Unable to record the demo share.');
     await recordAudit(input.user, 'Recorded demo created', 'recorded_demo', inserted.id, { label: `${lead.name} · ${title}` });
-    let delivery: { sent: boolean; reason?: string };
-    try {
-      delivery = await sendRecordedDemoEmail({
-        recipient_email: lead.email,
-        recipient_name: lead.name,
-        recording_title: title,
-        recording_url: url,
-        course: lead.course,
-        personal_message: message,
-      });
-    } catch {
-      fail(502, 'The email provider could not deliver this recorded demo. Check the SMTP settings and try again.');
-    }
-    if (delivery.sent) {
-      const sentAt = new Date().toISOString();
-      await db.execute(`UPDATE recorded_demo_shares SET status='Sent',sent_at=?,sent_by=? WHERE id=?`, sentAt, input.user.id, inserted.id);
-      await recordAudit(input.user, 'Recorded demo sent automatically', 'recorded_demo', inserted.id, {
-        before: { status: 'Prepared' },
-        label: `${lead.name} · ${title}`,
-      });
-      return { id: inserted.id, status: 'Sent', sent_at: sentAt, delivered: true };
-    }
-    return { id: inserted.id, status: 'Prepared', delivered: false, reason: delivery.reason };
+    if (!configured) return { id: shareId, status: 'Prepared', delivered: false, reason: 'Gmail API is not configured. Ask an administrator to complete Google authorisation.' };
+    await db.execute("INSERT INTO recorded_demo_deliveries (share_id,status) VALUES (?,'Sending')", shareId);
+    return { id: shareId, lead };
   });
+  if (!('lead' in prepared) || !prepared.lead) return prepared;
+  const { lead } = prepared;
+  let delivery;
+  try {
+    delivery = await deliver({ recipient_email: lead.email, recipient_name: lead.name, recording_title: title, recording_url: url, course: lead.course, personal_message: message });
+    if (!delivery.sent) throw new GmailDeliveryError(delivery.reason || 'Gmail is not configured.');
+  } catch (error) {
+    const status = error instanceof GmailDeliveryError && error.uncertain ? 'Unconfirmed' : 'Failed';
+    const reason = error instanceof GmailDeliveryError ? error.message : 'Unable to prepare the Gmail message. Check the backend email configuration.';
+    await transaction(async () => {
+      await db.execute('UPDATE recorded_demo_deliveries SET status=?,error_message=?,updated_at=CURRENT_TIMESTAMP::text WHERE share_id=?', status, reason, prepared.id);
+      await recordAudit(input.user, `Recorded demo email ${status.toLowerCase()}`, 'recorded_demo', prepared.id, { label: `${lead.name} · ${title}`, outcome: 'failure' });
+    });
+    return { id: prepared.id, status, delivered: false, reason };
+  }
+  const sentAt = new Date().toISOString();
+  await transaction(async () => {
+    await db.execute("UPDATE recorded_demo_shares SET status='Sent',sent_at=?,sent_by=? WHERE id=?", sentAt, input.user.id, prepared.id);
+    await db.execute("UPDATE recorded_demo_deliveries SET status='Sent',provider_id=?,error_message='',updated_at=CURRENT_TIMESTAMP::text WHERE share_id=?", delivery.messageId, prepared.id);
+    await recordAudit(input.user, 'Recorded demo accepted by Gmail', 'recorded_demo', prepared.id, { label: `${lead.name} · ${title}` });
+  });
+  return { id: prepared.id, status: 'Sent', sent_at: sentAt, delivered: true };
 }
 
 export async function markRecordedDemoSent(input: Input) {
@@ -99,12 +115,16 @@ export async function markRecordedDemoSent(input: Input) {
   const id = integer(input.params?.id, 'Recorded demo');
   return transaction(async () => {
     const scope = leadScope(input.user);
-    const row = await db.get(`SELECT r.*,l.name lead_name FROM recorded_demo_shares r JOIN leads l ON l.id=r.lead_id
+    const row = await db.get(`SELECT r.*,d.status send_status,(d.updated_at::timestamptz < CURRENT_TIMESTAMP-INTERVAL '2 minutes') send_stale,l.name lead_name FROM recorded_demo_shares r JOIN leads l ON l.id=r.lead_id
+      LEFT JOIN recorded_demo_deliveries d ON d.share_id=r.id
       WHERE r.id=? AND ${scope.clause} FOR UPDATE OF r`, id, ...scope.values);
     if (!row) fail(404, 'Recorded demo not found.');
     if (row.status === 'Sent') fail(409, 'This recorded demo is already marked as sent.');
+    if (row.send_status === 'Sending' && !row.send_stale) fail(409, 'Gmail send is in progress. Check the sender’s Sent folder and refresh the history.');
+    if (['Unconfirmed', 'Sending'].includes(row.send_status) && input.body.confirmed !== true) fail(400, 'Confirm the message exists in the sender’s Gmail Sent folder first.');
     const sentAt = new Date().toISOString();
     await db.execute(`UPDATE recorded_demo_shares SET status='Sent',sent_at=?,sent_by=? WHERE id=?`, sentAt, input.user.id, id);
+    await db.execute("UPDATE recorded_demo_deliveries SET status='Sent',error_message='',updated_at=CURRENT_TIMESTAMP::text WHERE share_id=?", id);
     await recordAudit(input.user, 'Recorded demo marked sent', 'recorded_demo', id, {
       before: row,
       label: `${row.lead_name} · ${row.recording_title}`,

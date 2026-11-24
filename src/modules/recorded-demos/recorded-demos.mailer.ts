@@ -20,11 +20,15 @@ function escapeHtml(value: string) {
 
 export function isEmailDeliveryConfigured() {
   return Boolean(
-    process.env.SMTP_HOST?.trim()
-    && process.env.SMTP_PORT?.trim()
-    && process.env.SMTP_USER?.trim()
-    && process.env.SMTP_PASS?.trim()
+    process.env.GMAIL_CLIENT_ID?.trim()
+    && process.env.GMAIL_CLIENT_SECRET?.trim()
+    && process.env.GMAIL_REFRESH_TOKEN?.trim()
+    && process.env.GMAIL_SENDER?.trim()
   );
+}
+
+export class GmailDeliveryError extends Error {
+  constructor(message: string, public uncertain = false) { super(message); }
 }
 
 export function recordedDemoEmail(demo: RecordedDemoEmail) {
@@ -48,34 +52,58 @@ export function recordedDemoEmail(demo: RecordedDemoEmail) {
   return { subject, text, html };
 }
 
-export async function sendRecordedDemoEmail(demo: RecordedDemoEmail) {
+export async function sendRecordedDemoEmail(demo: RecordedDemoEmail, request: typeof fetch = fetch) {
   if (!isEmailDeliveryConfigured()) {
-    return { sent: false, reason: 'Email delivery is not configured.' };
+    return { sent: false, reason: 'Gmail API is not configured. Add the Google OAuth credentials and sender address to the backend.' };
+  }
+  const sender = process.env.GMAIL_SENDER!.trim();
+  if (![sender, demo.recipient_email].every(value => /^[A-Z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$/i.test(value))) {
+    throw new GmailDeliveryError('Use valid Gmail sender and lead email addresses.');
+  }
+  let accessToken: string;
+  try {
+    const response = await request('https://oauth2.googleapis.com/token', {
+      method: 'POST', signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: process.env.GMAIL_CLIENT_ID!.trim(), client_secret: process.env.GMAIL_CLIENT_SECRET!.trim(), refresh_token: process.env.GMAIL_REFRESH_TOKEN!.trim(), grant_type: 'refresh_token' }).toString(),
+    });
+    const token = await response.json();
+    if (!response.ok || typeof token.access_token !== 'string' || !token.access_token) {
+      throw new GmailDeliveryError('Gmail authorisation failed or expired. Check the Google OAuth settings and authorise the sender again.');
+    }
+    accessToken = token.access_token;
+  } catch (error) {
+    if (error instanceof GmailDeliveryError) throw error;
+    throw new GmailDeliveryError('Unable to authorise Gmail in time. No email was sent. Check the backend connection and Google OAuth settings.');
   }
 
-  const port = Number(process.env.SMTP_PORT);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('Invalid SMTP port.');
-  }
-  const secure = process.env.SMTP_SECURE?.trim().toLowerCase() !== 'false';
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST!.trim(),
-    port,
-    secure,
-    auth: {
-      user: process.env.SMTP_USER!.trim(),
-      pass: process.env.SMTP_PASS!,
-    },
-  });
+  // Nodemailer only builds MIME here. No SMTP connection is opened.
+  const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
   const { subject, text, html } = recordedDemoEmail(demo);
-  const from = process.env.MAIL_FROM?.trim() || process.env.SMTP_USER!.trim();
-  const fromName = process.env.MAIL_FROM_NAME?.trim();
-  await transporter.sendMail({
-    from: fromName ? `"${fromName}" <${from}>` : from,
+  const composed = await transporter.sendMail({
+    from: { name: process.env.MAIL_FROM_NAME?.trim() || 'Vell Infotech', address: sender },
     to: demo.recipient_email,
     subject,
     text,
     html,
   });
-  return { sent: true };
+  if (!Buffer.isBuffer(composed.message)) throw new GmailDeliveryError('Unable to prepare the Gmail message. No email was sent.');
+  try {
+    const response = await request('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST', signal: AbortSignal.timeout(10000),
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: composed.message.toString('base64url') }),
+    });
+    if (!response.ok) {
+      if (response.status >= 500) throw new GmailDeliveryError('Gmail did not confirm the send. Check the sender’s Gmail Sent folder before sending again.', true);
+      throw new GmailDeliveryError('Gmail rejected the email. Check Gmail API access, gmail.send permission, sender authorisation and sending limits.');
+    }
+    const sent = await response.json();
+    if (typeof sent.id !== 'string' || !sent.id) throw new GmailDeliveryError('Gmail did not confirm the send. Check the sender’s Gmail Sent folder before sending again.', true);
+    return { sent: true, messageId: sent.id };
+  } catch (error) {
+    if (error instanceof GmailDeliveryError) throw error;
+    // Retrying a timed-out send could duplicate a message already accepted by Gmail.
+    throw new GmailDeliveryError('Gmail send status is unconfirmed. Check the sender’s Gmail Sent folder before sending again.', true);
+  }
 }
