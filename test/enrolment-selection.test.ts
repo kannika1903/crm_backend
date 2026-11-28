@@ -33,7 +33,8 @@ test('direct enrolment persists the selected course and retains its assigned cou
   assert.deepEqual(await enrolLead(input({ course_id: '2' })), { id: 90 });
   const saved = writes.find(write => write.sql.startsWith('INSERT INTO enrolments'));
   assert.ok(saved);
-  assert.deepEqual(saved.values, [80, 7, 2, 2, 'Weekend', '2026-12-01', 25000]);
+  assert.deepEqual(saved.values, [80, 7, 2, 2, 'Weekend', '2026-12-01', 25000, 2]);
+  assert.match(saved.sql, /SELECT gst_rate FROM courses WHERE id=\?/);
 });
 
 test('legacy requests without a course selection retain the original lead course', async () => {

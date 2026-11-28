@@ -53,11 +53,15 @@ export function recordedDemoEmail(demo: RecordedDemoEmail) {
 }
 
 export async function sendRecordedDemoEmail(demo: RecordedDemoEmail, request: typeof fetch = fetch) {
+  return sendGmailEmail({ recipient_email: demo.recipient_email, ...recordedDemoEmail(demo) }, request);
+}
+
+export async function sendGmailEmail(message: { recipient_email: string; subject: string; text: string; html?: string }, request: typeof fetch = fetch) {
   if (!isEmailDeliveryConfigured()) {
     return { sent: false, reason: 'Gmail API is not configured. Add the Google OAuth credentials and sender address to the backend.' };
   }
   const sender = process.env.GMAIL_SENDER!.trim();
-  if (![sender, demo.recipient_email].every(value => /^[A-Z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$/i.test(value))) {
+  if (![sender, message.recipient_email].every(value => /^[A-Z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$/i.test(value))) {
     throw new GmailDeliveryError('Use valid Gmail sender and lead email addresses.');
   }
   let accessToken: string;
@@ -79,10 +83,10 @@ export async function sendRecordedDemoEmail(demo: RecordedDemoEmail, request: ty
 
   // Nodemailer only builds MIME here. No SMTP connection is opened.
   const transporter = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
-  const { subject, text, html } = recordedDemoEmail(demo);
+  const { subject, text, html } = message;
   const composed = await transporter.sendMail({
     from: { name: process.env.MAIL_FROM_NAME?.trim() || 'Vell Infotech', address: sender },
-    to: demo.recipient_email,
+    to: message.recipient_email,
     subject,
     text,
     html,

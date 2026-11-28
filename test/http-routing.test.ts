@@ -88,7 +88,21 @@ test('placement routes require access and forbid cross-role profile edits', asyn
     }
     user = { ...original, role: 'student', access_profile: 'student' };
     assert.equal((await request('/api/placements/7/review', { method: 'PUT', body: {} })).status, 403);
+    assert.equal((await request('/api/placements/interviewers')).status, 403);
+    assert.equal((await request('/api/placements/jobs')).status, 403);
+    assert.equal((await request('/api/placements/candidates')).status, 403);
+    assert.equal((await request('/api/placements/applications')).status, 200);
+    assert.equal((await request('/api/placements/applications', { method: 'POST', body: {} })).status, 403);
+    assert.equal((await request('/api/placements/7/interviews', { method: 'POST', body: {} })).status, 403);
+    user = { ...original, role: 'counsellor', access_profile: 'trainer' };
+    assert.equal((await request('/api/placements/7/interviews', { method: 'POST', body: {} })).status, 403);
     user = { ...original, access_profile: 'placement' };
+    assert.equal((await request('/api/placements/interviewers')).status, 200);
+    assert.equal((await request('/api/placements/jobs')).status, 200);
+    assert.equal((await request('/api/placements/candidates')).status, 200);
+    assert.equal((await request('/api/placements/applications')).status, 200);
+    assert.equal((await request('/api/placements/jobs', { method: 'POST', body: {} })).status, 400);
+    assert.equal((await request('/api/placements/7/interviews', { method: 'POST', body: {} })).status, 400);
     assert.equal((await request('/api/placements/7/student', { method: 'PUT', body: {} })).status, 403);
     assert.equal((await request('/api/placements/7/training', { method: 'PUT', body: {} })).status, 403);
     assert.equal((await request('/api/placements')).status, 200);

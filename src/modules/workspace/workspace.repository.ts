@@ -18,7 +18,7 @@ export function listEnrolments(role: any, ...values: unknown[]) {
 
 export function listPayments(role: any, ...values: unknown[]) {
     return db.all(`SELECT p.id,p.enrolment_id,p.amount,p.method,p.reference,p.created_at,u.name,c.name course,
-    e.student_id,e.total_fee,r.name recorded_by_name,
+    e.student_id,e.total_fee,e.gst_rate,r.name recorded_by_name,
     COALESCE((SELECT credit FROM course_transfers t WHERE t.target_enrolment_id=e.id),0) transfer_credit,
     (SELECT SUM(previous.amount) FROM payments previous WHERE previous.enrolment_id=p.enrolment_id AND previous.id<=p.id)
       +COALESCE((SELECT credit FROM course_transfers t WHERE t.target_enrolment_id=e.id),0) paid_to_date

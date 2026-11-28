@@ -9,9 +9,10 @@ const admin = { id: 1, role: 'admin', access_profile: 'administrator', name: 'Ad
 const officer = { ...admin, id: 3, access_profile: 'placement' };
 const trainer = { ...admin, id: 4, role: 'counsellor', access_profile: 'trainer' };
 const student = { ...admin, id: 80, role: 'student', access_profile: 'student' };
-let enrol = { id: 7, student_id: 80, trainer_id: 4, student: 'Swathi', course: 'DevOps', progress: 100, enrolment_status: 'Active' };
+let enrol = { id: 7, student_id: 80, trainer_id: 4, student: 'Swathi', course: 'DevOps', progress: 100, enrolment_status: 'Active', placement: 'Training' };
 type Profile = { id: number; revision: number; readiness: string; skills: string; resume_name: string; project_url: string; project_status: string; assessment_result: string; training_confirmed_at: string | null };
 let profile: Profile | undefined;
+let interviewRows: Array<{ status: string; result?: string; meeting_url?: string }> = [];
 const writes: Array<{ sql: string; values: unknown[] }> = [];
 const reads: Array<{ sql: string; values: unknown[] }> = [];
 mock.method(db, 'get', async (sql: string, ...values: unknown[]) => {
@@ -21,7 +22,7 @@ mock.method(db, 'get', async (sql: string, ...values: unknown[]) => {
   if (sql.includes('FROM placement_profiles WHERE')) return profile ? { ...profile } : undefined;
   return undefined;
 });
-mock.method(db, 'all', async (sql: string, ...values: unknown[]) => { reads.push({ sql, values }); return []; });
+mock.method(db, 'all', async (sql: string, ...values: unknown[]) => { reads.push({ sql, values }); return sql.includes('FROM placement_mock_interviews') ? interviewRows : []; });
 mock.method(db, 'execute', async (sql: string, ...values: unknown[]) => {
   writes.push({ sql, values });
   if (sql.startsWith('INSERT INTO placement_profiles')) profile = { id: 9, revision: 1, readiness: 'Draft', skills: '', resume_name: '', project_url: '', project_status: 'Not submitted', assessment_result: 'Pending', training_confirmed_at: null };
@@ -29,9 +30,9 @@ mock.method(db, 'execute', async (sql: string, ...values: unknown[]) => {
 });
 after(async () => { mock.restoreAll(); await db.disconnect(); });
 function reset() {
-  enrol = { id: 7, student_id: 80, trainer_id: 4, student: 'Swathi', course: 'DevOps', progress: 100, enrolment_status: 'Active' };
+  enrol = { id: 7, student_id: 80, trainer_id: 4, student: 'Swathi', course: 'DevOps', progress: 100, enrolment_status: 'Active', placement: 'Training' };
   profile = { id: 9, revision: 2, readiness: 'Awaiting review', skills: 'Linux, Docker', resume_name: 'resume.pdf', project_url: 'https://github.com/example/project', project_status: 'Approved', assessment_result: 'Passed', training_confirmed_at: '2026-11-20' };
-  writes.length = 0; reads.length = 0;
+  writes.length = 0; reads.length = 0; interviewRows = [];
 }
 const input = (user = student, body = {}) => ({ user, params: { id: '7' }, body: { revision: 2, ...body } });
 const studentBody = { skills: 'Linux, Docker', project_url: 'https://github.com/example/project', action: 'submit' };
@@ -110,4 +111,30 @@ test('notification updates are scoped to the signed-in recipient', async () => {
   reset(); await service.readNotification({ user: student, body: { id: 9 } });
   assert.deepEqual(writes[0]?.values, [9, 80]);
   assert.ok(writes[0]?.sql.includes('WHERE id=? AND user_id=?'));
+});
+
+test('scheduled interviews use their actual latest outcome and cannot be manually overridden to Passed', async () => {
+  reset();
+  interviewRows = [{ status: 'Scheduled', meeting_url: 'https://meet.google.com/example' }];
+  await assert.rejects(() => service.saveReview(input(officer, reviewBody)), /Ready requires/);
+  interviewRows = [{ status: 'Completed', result: 'Needs practice' }];
+  await assert.rejects(() => service.saveReview(input(officer, reviewBody)), /Ready requires/);
+  assert.equal(writes.length, 0);
+  interviewRows = [{ status: 'Completed', result: 'Passed', meeting_url: 'https://meet.google.com/example' }];
+  await service.saveReview(input(officer, { ...reviewBody, mock_result: 'Not conducted' }));
+  assert.ok(writes.some(write => write.sql.includes('UPDATE placement_profiles SET readiness=') && write.values[1] === 'Passed'));
+});
+
+test('placed course preparation is read only while profiles and resumes stay accessible', async () => {
+  reset(); enrol.placement = 'Placed';
+  await assert.rejects(() => service.saveStudent(input(student, studentBody)), /Placement is complete/);
+  await assert.rejects(() => service.saveReview(input(officer, reviewBody)), /Placement is complete/);
+  await assert.rejects(() => service.saveTraining(input(trainer, { project_status: 'Approved', assessment_result: 'Passed', assessment_score: 85, training_notes: 'Reviewed', confirmed: 'yes' })), /Placement is complete/);
+  assert.equal(writes.length, 0);
+  assert.ok((await service.getProfile(input(student))).profile);
+  assert.equal((await service.downloadResume(input(student))).name, 'resume.pdf');
+  // The lock belongs to the enrolment, not the student's entire account.
+  enrol.placement = 'Training';
+  await service.saveReview(input(officer, reviewBody));
+  assert.ok(writes.some(write => write.sql.includes('UPDATE placement_profiles SET readiness=')));
 });

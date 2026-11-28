@@ -41,6 +41,6 @@ export function findEnrolment(id: number, lock = false) {
       WHERE e.id=?${lock ? ' FOR UPDATE OF e' : ''}`, id);
 }
 export function attachEnrolment(enrolmentId: number, batch: { id: number; name: string; trainer_id: number; start_date: string }, timing: string) {
-    return db.execute('UPDATE enrolments SET batch_id=?,batch=?,batch_timing=?,trainer_id=?,start_date=? WHERE id=?',
+    return db.execute("UPDATE enrolments SET batch_id=?,batch=?,batch_timing=?,trainer_id=?,start_date=?,class_days='',start_time='',end_time='' WHERE id=?",
         batch.id, batch.name, timing, batch.trainer_id, batch.start_date, enrolmentId);
 }

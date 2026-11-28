@@ -15,6 +15,13 @@ model User {
   role                          String
   active                        Int                  @default(1)
   access_profile                String               @default("")
+  mock_interviews PlacementMockInterview[] @relation("MockInterviewer")
+  updated_mocks PlacementMockInterview[] @relation("MockUpdater")
+  scheduled_mocks PlacementMockInterview[] @relation("MockScheduler")
+  created_jobs PlacementJob[]
+  job_applications PlacementApplication[] @relation("ApplicationStudent")
+  application_consents PlacementApplication[] @relation("ApplicationConsent")
+  application_events PlacementApplicationEvent[]
   sessions                      Session[]
   profile                       UserProfile?
   leads                         Lead[]               @relation("LeadOwner")
@@ -84,6 +91,7 @@ model Course {
   category   String
   duration   String
   fee        Int
+  gst_rate   Int         @default(18)
   leads      Lead[]
   enrolments Enrolment[]
   batches    Batch[]
@@ -174,14 +182,20 @@ model Enrolment {
   counsellor_id  Int
   batch          String
   batch_timing   String            @default("")
+  class_days     String            @default("")
+  start_time     String            @default("")
+  end_time       String            @default("")
   batch_id       Int?
   enrolment_status String          @default("Active")
   outgoing_transfer CourseTransfer? @relation("TransferSource")
   incoming_transfer CourseTransfer? @relation("TransferTarget")
+  applications PlacementApplication[]
+  mock_interviews PlacementMockInterview[]
   placement_profile PlacementProfile?
   placement_notifications PlacementNotification[]
   start_date     String
   total_fee      Int
+  gst_rate       Int               @default(18)
   progress       Int               @default(0)
   placement      String            @default("Training")
   created_at     String            @default(dbgenerated("CURRENT_TIMESTAMP::text"))
@@ -219,6 +233,7 @@ model Batch {
   trainer     User        @relation("BatchTrainer", fields: [trainer_id], references: [id])
   enrolments  Enrolment[]
   attendance  BatchAttendance[]
+  delivery_plan DeliveryPlan?
 
   @@index([trainer_id])
   @@map("batches")
@@ -618,4 +633,147 @@ model LearningMessageReply {
   @@index([message_id,created_at])
   @@index([recipient_id,notification_read_at])
   @@map("learning_message_replies")
+}
+
+model PlacementMockInterview {
+  id Int @id @default(autoincrement())
+  enrolment_id Int
+  interviewer_id Int
+  created_by Int
+  request_key String @unique
+  starts_at DateTime @db.Timestamptz(6)
+  ends_at DateTime @db.Timestamptz(6)
+  meeting_url String
+  instructions String
+  email_status String @default("Sending")
+  email_error String @default("")
+  provider_id String?
+  status String @default("Scheduled")
+  result String?
+  feedback String @default("")
+  completed_at DateTime? @db.Timestamptz(6)
+  updated_by Int?
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+  updater User? @relation("MockUpdater", fields: [updated_by], references: [id])
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  enrolment Enrolment @relation(fields: [enrolment_id], references: [id])
+  interviewer User @relation("MockInterviewer", fields: [interviewer_id], references: [id])
+  creator User @relation("MockScheduler", fields: [created_by], references: [id])
+  @@index([interviewer_id, starts_at])
+  @@index([enrolment_id, starts_at])
+  @@map("placement_mock_interviews")
+}
+
+model PlacementJob {
+ id Int @id @default(autoincrement())
+ company String
+ title String
+ skills String
+ location String
+ work_mode String
+ deadline String
+ description String @default("")
+ status String @default("Open")
+ revision Int @default(1)
+ created_by Int
+ created_at DateTime @default(now()) @db.Timestamptz(6)
+ updated_at DateTime @default(now()) @db.Timestamptz(6)
+ creator User @relation(fields:[created_by],references:[id])
+ applications PlacementApplication[]
+ @@map("placement_jobs")
+}
+model PlacementApplication {
+ id Int @id @default(autoincrement())
+ job_id Int
+ enrolment_id Int
+ student_id Int
+ status String @default("Applied")
+ consent_by Int
+ consent_at DateTime @default(now()) @db.Timestamptz(6)
+ consent_notes String
+ notes String
+ joined_on String?
+ revision Int @default(1)
+ created_at DateTime @default(now()) @db.Timestamptz(6)
+ updated_at DateTime @default(now()) @db.Timestamptz(6)
+ job PlacementJob @relation(fields:[job_id],references:[id])
+ enrolment Enrolment @relation(fields:[enrolment_id],references:[id])
+ student User @relation("ApplicationStudent",fields:[student_id],references:[id])
+ consent_recorder User @relation("ApplicationConsent",fields:[consent_by],references:[id])
+ events PlacementApplicationEvent[]
+ @@unique([job_id,student_id])
+ @@index([student_id])
+ @@map("placement_applications")
+}
+model PlacementApplicationEvent {
+ id Int @id @default(autoincrement())
+ application_id Int
+ status String
+ notes String
+ actor_id Int
+ created_at DateTime @default(now()) @db.Timestamptz(6)
+ application PlacementApplication @relation(fields:[application_id],references:[id])
+ actor User @relation(fields:[actor_id],references:[id])
+ @@index([application_id])
+ @@map("placement_application_events")
+}
+
+model DeliveryPlan {
+  batch_id Int @id
+  planned_weeks Int
+  planned_start String
+  planned_end String
+  status String @default("In progress")
+  revision Int @default(1)
+  created_by Int
+  completion_date String?
+  request_notes String @default("")
+  requested_by Int?
+  requested_name String @default("")
+  requested_at String?
+  review_notes String @default("")
+  reviewed_by Int?
+  reviewed_name String @default("")
+  reviewed_at String?
+  created_at String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  batch Batch @relation(fields: [batch_id], references: [id])
+  topics DeliveryTopic[]
+  reports DeliveryReport[]
+  @@map("delivery_plans")
+}
+
+model DeliveryTopic {
+  id Int @id @default(autoincrement())
+  batch_id Int
+  week_number Int
+  title String
+  plan DeliveryPlan @relation(fields: [batch_id], references: [batch_id], onDelete: Cascade)
+  delivery DeliveryReportTopic?
+  @@unique([batch_id,week_number,title])
+  @@map("delivery_topics")
+}
+
+model DeliveryReport {
+  id Int @id @default(autoincrement())
+  batch_id Int
+  week_number Int
+  classes_count Int
+  notes String
+  trainer_id Int
+  trainer_name String
+  revision Int @default(1)
+  submitted_at String @default(dbgenerated("CURRENT_TIMESTAMP::text"))
+  plan DeliveryPlan @relation(fields: [batch_id], references: [batch_id], onDelete: Cascade)
+  topics DeliveryReportTopic[]
+  @@unique([batch_id,week_number])
+  @@map("delivery_reports")
+}
+
+model DeliveryReportTopic {
+  topic_id Int @id
+  report_id Int
+  topic DeliveryTopic @relation(fields: [topic_id], references: [id], onDelete: Cascade)
+  report DeliveryReport @relation(fields: [report_id], references: [id], onDelete: Cascade)
+  @@index([report_id])
+  @@map("delivery_report_topics")
 }

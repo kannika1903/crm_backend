@@ -3,6 +3,8 @@ import * as repository from './audit.repository.js';
 
 import { HttpError } from '../../shared/validation.js';
 const fields = {
+    placement_job: ['company','title','skills','location','work_mode','deadline','status'],
+    placement_application: ['job_id','enrolment_id','status','joined_on'],
     recorded_demo: ['lead_id', 'recording_title', 'recording_url', 'status', 'sent_at', 'sent_by'],
     placement_profile: ['enrolment_id', 'skills', 'resume_name', 'project_url', 'project_status', 'assessment_score', 'assessment_result', 'training_notes', 'training_confirmed_by', 'training_confirmed_at', 'readiness', 'mock_result', 'mock_link', 'review_notes', 'reviewed_by', 'ready_at', 'revision'],
     course_transfer: ['source_enrolment_id', 'target_enrolment_id', 'credit', 'reason'],

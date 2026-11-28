@@ -5,6 +5,8 @@ import { allowed } from '../../middleware/access.js';
 import { fail, str, integer, date, choice } from '../../shared/validation.js';
 import { course } from '../../shared/records.service.js';
 import { recordAudit } from '../audit/audit.service.js';
+import { assertTrainerAvailable } from './trainer-schedule.js';
+import { plan as deliveryPlan } from '../delivery/delivery.repository.js';
 
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const batchTiming = (batch) => `${batch.class_days} · ${batch.start_time}–${batch.end_time} IST`;
@@ -43,15 +45,16 @@ export async function saveBatch(input) {
         if (id) {
             before = await repository.findBatch(id, true);
             if (!before) fail(404, 'Batch not found.');
+            const delivery = await deliveryPlan(id);
+            if (delivery && (before.course_id !== values[1] || before.start_date !== values[3])) fail(409, 'A teaching plan fixes the batch course and start date. Create a new batch for a different plan.');
+            if (delivery && values[8] === 'Completed' && delivery.status !== 'Completed') fail(409, 'Approve the course delivery completion request before marking this batch completed.');
+            if (delivery?.status === 'Completed' && values[8] !== 'Completed') fail(409, 'Approved course delivery cannot be reopened from batch settings.');
             const members = Number((await repository.countMembers(id)).count);
             if (members && before.course_id !== values[1]) fail(409, 'A batch with students cannot change its course.');
             if (values[7] < members) fail(409, 'Maximum students cannot be lower than the number already enrolled.');
         }
         if (values[8] === 'Active') {
-            const selectedDays = new Set(values[4].split(', '));
-            const overlaps = await repository.overlappingTrainerBatches(values[2], values[5], values[6], id ?? 0);
-            const conflict = overlaps.find(batch => batch.class_days.split(',').some(day => selectedDays.has(day.trim())));
-            if (conflict) fail(409, `Trainer already has an overlapping class in "${conflict.name}" (${conflict.class_days}, ${conflict.start_time}–${conflict.end_time} IST). Choose another trainer, day or time.`);
+            await assertTrainerAvailable(values[2], { class_days: values[4], start_time: values[5], end_time: values[6] }, id ?? 0);
         }
         if (id) {
             await repository.updateBatch(id, values);
@@ -79,11 +82,13 @@ export async function addStudent(input) {
         const current = await repository.findEnrolment(enrolmentId);
         if (!current || !current.active) fail(404, 'Active student enrolment not found.');
         if (current.enrolment_status === 'Transferred') fail(409, 'Transferred enrolments cannot be assigned to a batch.');
+        if (current.enrolment_status !== 'Active') fail(409, 'Only active enrolments can be assigned to a batch.');
         if (current.batch_id === integer(input.params.id, 'Batch')) fail(409, 'This student is already in the batch.');
         const batch = await admissionBatch({ batch_id: input.params.id }, current.course_id);
         const before = await repository.findEnrolment(enrolmentId, true);
         if (!before || !before.active || before.course_id !== batch.course_id) fail(409, 'The enrolment changed. Refresh and try again.');
         if (before.enrolment_status === 'Transferred') fail(409, 'The enrolment was transferred. Refresh and try again.');
+        if (before.enrolment_status !== 'Active') fail(409, 'The enrolment is inactive. Refresh and try again.');
         if (before.batch_id === batch.id) fail(409, 'This student is already in the batch.');
         await repository.attachEnrolment(enrolmentId, batch, batchTiming(batch));
         await recordAudit(input.user, 'Student assigned to batch', 'enrolment', enrolmentId, { before });

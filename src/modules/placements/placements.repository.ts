@@ -1,7 +1,7 @@
 import { db } from '../../database/db.js';
 export const profileFields = 'id,enrolment_id,skills,resume_name,project_url,project_status,assessment_score,assessment_result,training_notes,training_confirmed_by,training_confirmed_at,readiness,mock_result,mock_link,review_notes,reviewed_by,ready_at,revision,updated_at';
 export function enrolment(id: number, lock = false) {
-    return db.get(`SELECT e.id,e.student_id,e.trainer_id,e.progress,e.enrolment_status,c.name course,u.name student,u.email,u.active student_active,tr.name trainer
+    return db.get(`SELECT e.id,e.student_id,e.trainer_id,e.progress,e.enrolment_status,e.placement,c.name course,u.name student,u.email,u.active student_active,tr.name trainer
       FROM enrolments e JOIN courses c ON c.id=e.course_id JOIN users u ON u.id=e.student_id
       LEFT JOIN users tr ON tr.id=e.trainer_id WHERE e.id=?${lock ? ' FOR UPDATE OF e' : ''}`, id);
 }
@@ -14,7 +14,7 @@ export function ensureProfile(id: number) {
 }
 export function list(user: { id: number; role: string; access_profile?: string }) {
     const scope = user.role === 'student' ? 'e.student_id=?' : user.access_profile === 'trainer' ? 'e.trainer_id=?' : '(e.progress=100 OR p.id IS NOT NULL)';
-    return db.all(`SELECT e.id,e.student_id,e.enrolment_status,e.progress,u.name student,u.email,c.name course,tr.name trainer,
+    return db.all(`SELECT e.id,e.student_id,e.enrolment_status,e.placement,e.progress,u.name student,u.email,c.name course,tr.name trainer,
       COALESCE(p.readiness,'Draft') readiness,p.training_confirmed_at,p.resume_name,p.updated_at
       FROM enrolments e JOIN users u ON u.id=e.student_id JOIN courses c ON c.id=e.course_id
       LEFT JOIN users tr ON tr.id=e.trainer_id LEFT JOIN placement_profiles p ON p.enrolment_id=e.id
@@ -55,4 +55,10 @@ export function notifications(userId: number) {
 }
 export function readNotification(id: number, userId: number) {
     return db.execute('UPDATE placement_notifications SET read_at=CURRENT_TIMESTAMP::text WHERE id=? AND user_id=?', id, userId);
+}
+
+export function interviews(enrolmentId: number) {
+    return db.all(`SELECT i.id,i.starts_at,i.ends_at,i.meeting_url,i.instructions,i.email_status,i.email_error,i.interviewer_id,i.status,i.result,i.feedback,i.completed_at,i.updated_at,up.name updated_by_name,u.name interviewer
+      FROM placement_mock_interviews i JOIN users u ON u.id=i.interviewer_id LEFT JOIN users up ON up.id=i.updated_by
+      WHERE i.enrolment_id=? ORDER BY i.starts_at DESC,i.id DESC`, enrolmentId);
 }

@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import * as service from './delivery.service.js';
+const router = Router();
+router.get('/', async (req, res) => { res.json(await service.list({ user: req.user })); });
+router.get('/:id', async (req, res) => { res.json(await service.detail({ user: req.user, params: req.params })); });
+router.put('/:id/plan', async (req, res) => { res.json(await service.savePlan({ user: req.user, params: req.params, body: req.body })); });
+router.put('/:id/reports', async (req, res) => { res.json(await service.submitReport({ user: req.user, params: req.params, body: req.body })); });
+router.post('/:id/completion', async (req, res) => { res.json(await service.requestCompletion({ user: req.user, params: req.params, body: req.body })); });
+router.post('/:id/review', async (req, res) => { res.json(await service.reviewCompletion({ user: req.user, params: req.params, body: req.body })); });
+export default router;

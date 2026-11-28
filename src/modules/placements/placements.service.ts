@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { requireOpenPlacement } from './placements.validation.js';
 import * as repository from './placements.repository.js';
 import { transaction } from '../../database/db.js';
 import { allowed } from '../../middleware/access.js';
@@ -35,11 +36,17 @@ export async function placementNotifications(user) {
 export async function getProfile(input) {
     const enrolment = await accessible(input);
     const profile = await repository.profile(enrolment.id) ?? { enrolment_id: enrolment.id, revision: 0, readiness: 'Draft', skills: '', resume_name: '', project_url: '', project_status: 'Not submitted', assessment_result: 'Pending', mock_result: 'Not conducted' };
-    return { enrolment, profile };
+    const interviews = await repository.interviews(enrolment.id);
+    if (interviews.length) {
+        profile.mock_result = interviews[0].status === 'Completed' ? interviews[0].result : 'Not conducted';
+        profile.mock_link = interviews[0].meeting_url;
+    }
+    return { enrolment, profile, interviews };
 }
 async function editable(input, kind, callback) {
     return transaction(async () => {
         const enrolment = await accessible(input, true);
+        requireOpenPlacement(enrolment);
         if (enrolment.enrolment_status !== 'Active') fail(409, 'Transferred enrolments are read only.');
         if (enrolment.student_active === 0) fail(409, 'Placement changes require an active student account.');
         const before = await repository.profile(enrolment.id);
@@ -85,13 +92,16 @@ export async function saveTraining(input) {
 export async function saveReview(input) {
     if (!reviewer(input.user)) fail(403, 'Only placement staff or an administrator can review readiness.');
     const readiness = choice(input.body.readiness, ['Changes required', 'Not ready', 'Ready for placement'], 'readiness status');
-    const mock = choice(input.body.mock_result, ['Not conducted', 'Passed', 'Needs practice'], 'mock interview result');
+
     const mockLink = link(input.body.mock_link, 'Online mock interview link');
     const notes = text(input.body.review_notes, 'Review feedback', 3000);
     if (!notes) fail(400, 'Explain the review result and any required changes.');
     return editable(input, 'Placement readiness reviewed', async (enrolment, profile) => {
+        const interviews = await repository.interviews(enrolment.id);
+        const latest = interviews[0];
+        const mock = latest ? (latest.status === 'Completed' ? latest.result : 'Not conducted') : choice(input.body.mock_result, ['Not conducted', 'Passed', 'Needs practice'], 'mock interview result');
         if (readiness === 'Ready for placement' && (!['Awaiting review', 'Ready for placement'].includes(profile.readiness) || !profile.resume_name || !profile.skills || !profile.training_confirmed_at || enrolment.progress < 100 || profile.project_status !== 'Approved' || profile.assessment_result !== 'Passed' || mock !== 'Passed')) fail(400, 'Ready requires a submitted profile, resume, skills, confirmed training, approved project, passed assessment and passed mock interview.');
-        await repository.saveReview(enrolment.id, readiness, mock, mockLink, notes, input.user.id);
+        await repository.saveReview(enrolment.id, readiness, mock, latest?.meeting_url ?? mockLink, notes, input.user.id);
         await repository.notifyUser(enrolment.student_id, enrolment.id, `${enrolment.course} placement review: ${readiness}. ${notes}`);
     });
 }

@@ -127,11 +127,17 @@ test('CRM permissions and admissions/payment workflows',async t=>{
     assert.equal((await request(`/leads/${leadId}`,'PATCH',{status:'Interested'},counsellor)).status,200);
   });
   await t.test('enrolment creates an isolated student account atomically',async()=>{
-    const body={batch:'Python Weekend 10:00 IST',start_date:'2026-10-25',total_fee:25000,password:'TestStudent@2026'};
-    assert.equal((await request(`/leads/${leadId}/enrol`,'POST',{...body,initial_payment_amount:25001,initial_payment_method:'UPI',initial_payment_reference:'INVALID'},counsellor)).status,400);
-    assert.equal((await request(`/leads/${leadId}/enrol`,'POST',{...body,initial_payment_amount:5000,initial_payment_method:'UPI'},counsellor)).status,400);
-    assert.equal((await request(`/leads/${leadId}/enrol`,'POST',body,counsellor)).status,201);
+    const body={course_id:1,batch:'Python Weekend 10:00 IST',start_date:'2026-10-25',total_fee:25000,password:'TestStudent@2026'};
     assert.equal((await request(`/leads/${leadId}/enrol`,'POST',body,counsellor)).status,409);
+    const converted=await request(`/crm/leads/${leadId}/convert`,'POST',{create_deal:true,deal:{name:'Test student · Python',amount:25000,closing_date:'2026-10-25',stage:'Qualification'}},counsellor);
+    assert.equal(converted.status,201);
+    const path=`/crm/deals/${converted.data.deal_id}/enrol`;
+    assert.equal((await request(path,'POST',body,counsellor)).status,409);
+    assert.equal((await request(`/crm/deals/${converted.data.deal_id}/stage`,'PATCH',{stage:'Closed won'},counsellor)).status,200);
+    assert.equal((await request(path,'POST',{...body,initial_payment_amount:25001,initial_payment_method:'UPI',initial_payment_reference:'INVALID'},counsellor)).status,400);
+    assert.equal((await request(path,'POST',{...body,initial_payment_amount:5000,initial_payment_method:'UPI'},counsellor)).status,400);
+    assert.equal((await request(path,'POST',body,counsellor)).status,201);
+    assert.equal((await request(path,'POST',body,counsellor)).status,409);
     const r=await request('/login','POST',{email:'test@example.com',password:body.password});assert.equal(r.status,200);
     const s=await request('/workspace','GET',undefined,r.cookie);assert.equal(s.data.enrolments.length,1);assert.equal(s.data.enrolments[0].email,'test@example.com');assert.equal(s.data.payments.length,0);
     assert.equal((await request(`/leads/${leadId}`,'PATCH',{status:'New'},counsellor)).status,409);

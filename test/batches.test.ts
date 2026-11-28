@@ -16,7 +16,7 @@ const reads: Array<{ sql: string; values: unknown[] }> = [];
 const baseBatch = { id: 10, name: 'Python Weekend', course_id: 1, trainer_id: 4, start_date: '2026-12-05', class_days: 'Saturday, Sunday', start_time: '10:00', end_time: '12:00', capacity: 20, status: 'Active' };
 let batch = { ...baseBatch }, members = 0;
 let schedules: Array<{ id: number; name: string; class_days: string; start_time: string; end_time: string }> = [];
-let enrolment = { id: 90, student_id: 80, course_id: 1, batch_id: null as number | null, trainer_id: 4, active: 1 };
+let enrolment = { id: 90, student_id: 80, course_id: 1, batch_id: null as number | null, trainer_id: 4, active: 1, enrolment_status: 'Active' };
 const admin = { id: 1, role: 'admin', access_profile: 'administrator' };
 mock.method(db, 'get', async (sql: string, ...values: unknown[]) => {
   reads.push({ sql, values });
@@ -44,7 +44,7 @@ mock.method(db, 'execute', async (sql: string, ...values: unknown[]) => {
   return { changes: 1, id: sql.startsWith('INSERT INTO batches') ? 10 : sql.startsWith('INSERT INTO users') ? 80 : 90 };
 });
 after(async () => { mock.restoreAll(); await db.disconnect(); });
-const reset = () => { batch = { ...baseBatch }; members = 0; schedules = []; enrolment = { id: 90, student_id: 80, course_id: 1, batch_id: null, trainer_id: 4, active: 1 }; writes.length = 0; reads.length = 0; };
+const reset = () => { batch = { ...baseBatch }; members = 0; schedules = []; enrolment = { id: 90, student_id: 80, course_id: 1, batch_id: null, trainer_id: 4, active: 1, enrolment_status: 'Active' }; writes.length = 0; reads.length = 0; };
 const saveInput = (extra = {}, id?: string) => ({ user: admin, params: id ? { id } : {}, body: { ...baseBatch, ...extra } });
 
 test('trainer scheduling rejects exact, partial and enclosing overlaps on any shared weekday', async () => {
@@ -137,7 +137,7 @@ test('new admission applies the selected batch schedule and trainer without manu
   reset();
   await enrolLead({ user: admin, params: { id: '7' }, body: { course_id: 1, batch_id: 10, total_fee: 25000, password: 'LearnerPassword2026' } });
   assert.deepEqual(writes.find(write => write.sql.startsWith('INSERT INTO enrolments'))?.values,
-    [80, 7, 1, 2, 'Python Weekend', '2026-12-05', 25000]);
+    [80, 7, 1, 2, 'Python Weekend', '2026-12-05', 25000, 1]);
   assert.deepEqual(writes.find(write => write.sql.startsWith('UPDATE enrolments SET batch_id='))?.values,
     [10, 'Python Weekend', 'Saturday, Sunday · 10:00–12:00 IST', 4, '2026-12-05', 90]);
 });

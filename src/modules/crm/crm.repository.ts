@@ -214,7 +214,7 @@ export function findExistingLeadEnrolment(...values: unknown[]) {
 }
 
 export function insertEnrolment(...values: unknown[]) {
-    return db.execute('INSERT INTO enrolments (student_id,lead_id,course_id,counsellor_id,batch,start_date,total_fee) VALUES (?,?,?,?,?,?,?)', ...values);
+    return db.execute('INSERT INTO enrolments (student_id,lead_id,course_id,counsellor_id,batch,start_date,total_fee,gst_rate) VALUES (?,?,?,?,?,?,?,(SELECT gst_rate FROM courses WHERE id=?))', ...values, values[2]);
 }
 
 export function insertDealEnrolmentLink(...values: unknown[]) {

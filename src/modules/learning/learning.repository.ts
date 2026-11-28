@@ -134,7 +134,7 @@ export function listEvents(scope: any, ...values: unknown[]) {
 }
 
 export function listRoster(canManage: boolean, ...values: unknown[]) {
-    return db.all(`SELECT e.id,e.student_id,e.trainer_id,e.batch_id,s.name student,s.email,c.name course,e.course_id,e.batch,e.batch_timing,e.progress,e.placement,e.start_date,r.name trainer FROM enrolments e JOIN users s ON s.id=e.student_id JOIN courses c ON c.id=e.course_id LEFT JOIN users r ON r.id=e.trainer_id WHERE s.active=1 AND e.enrolment_status='Active' ${canManage ? '' : 'AND e.trainer_id=?'} ORDER BY s.name,c.name`, ...values);
+    return db.all(`SELECT e.id,e.student_id,e.trainer_id,e.batch_id,s.name student,s.email,c.name course,e.course_id,e.batch,e.batch_timing,e.class_days,e.start_time,e.end_time,e.progress,e.placement,e.start_date,r.name trainer FROM enrolments e JOIN users s ON s.id=e.student_id JOIN courses c ON c.id=e.course_id LEFT JOIN users r ON r.id=e.trainer_id WHERE s.active=1 AND e.enrolment_status='Active' ${canManage ? '' : 'AND e.trainer_id=?'} ORDER BY s.name,c.name`, ...values);
 }
 
 export function findAssignedEnrolment(enrolmentId: number, trainerId: number) {
@@ -148,11 +148,11 @@ export function updateAssignedProgress(progress: number, enrolmentId: number, tr
 }
 
 export function listTrainers(...values: unknown[]) {
-    return db.all("SELECT id,name FROM users WHERE active=1 AND access_profile='trainer' ORDER BY name", ...values);
+    return db.all("SELECT id,name FROM users WHERE active=1 AND role='counsellor' AND access_profile='trainer' ORDER BY name", ...values);
 }
 
-export function findEnrolment(...values: unknown[]) {
-    return db.get('SELECT id,batch_id FROM enrolments WHERE id=?', ...values);
+export function findEnrolment(id: number, lock = false) {
+    return db.get(`SELECT e.*,u.active FROM enrolments e JOIN users u ON u.id=e.student_id WHERE e.id=?${lock ? ' FOR UPDATE OF e' : ''}`, id);
 }
 
 export function findAssignableTrainer(...values: unknown[]) {
@@ -160,7 +160,7 @@ export function findAssignableTrainer(...values: unknown[]) {
 }
 
 export function updateTrainer(...values: unknown[]) {
-    return db.execute('UPDATE enrolments SET trainer_id=?,batch_timing=COALESCE(?,batch_timing) WHERE id=?', ...values);
+    return db.execute("UPDATE enrolments SET trainer_id=?,batch_timing=?,class_days=?,start_time=?,end_time=? WHERE id=? AND batch_id IS NULL AND enrolment_status='Active'", ...values);
 }
 
 export function findStudentEnrolment(...values: unknown[]) {

@@ -9,7 +9,8 @@ if (!databaseUrl) throw new Error('DATABASE_URL must point to the PostgreSQL CRM
 const prisma = new PrismaClient();
 const transactionContext = new AsyncLocalStorage<Prisma.TransactionClient>();
 const generatedIdTables = new Set([
-  'users', 'courses', 'batches', 'batch_attendance', 'course_transfers', 'placement_profiles', 'placement_notifications', 'leads', 'notes', 'enrolments', 'payments', 'audit',
+  'delivery_topics', 'delivery_reports',
+  'users', 'courses', 'batches', 'batch_attendance', 'course_transfers', 'placement_profiles', 'placement_notifications', 'placement_mock_interviews', 'placement_jobs', 'placement_applications', 'placement_application_events', 'leads', 'notes', 'enrolments', 'payments', 'audit',
   'crm_accounts', 'crm_contacts', 'crm_deals', 'crm_activities', 'crm_notes',
   'learning_tasks', 'learning_submissions', 'learning_files', 'learning_events', 'learning_task_files', 'recorded_demo_shares',
 ]);

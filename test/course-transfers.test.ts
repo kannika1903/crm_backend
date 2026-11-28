@@ -51,7 +51,7 @@ test('transfer preserves the account and records credit without creating or edit
   reset();
   assert.deepEqual(await transferCourse(input()), { id: 90, transfer_id: 90 });
   const inserted = writes.find(write => write.sql.startsWith('INSERT INTO enrolments'));
-  assert.deepEqual(inserted?.values, [80, null, 2, 2, 'DevOps weekend', '2026-12-01', 25000]);
+  assert.deepEqual(inserted?.values, [80, null, 2, 2, 'DevOps weekend', '2026-12-01', 25000, 2]);
   const credit = writes.find(write => write.sql.startsWith('INSERT INTO course_transfers'));
   assert.deepEqual(credit?.values, [7, 90, 10000, 'Student requested DevOps instead of Python', 1]);
   assert.equal(source.enrolment_status, 'Transferred');

@@ -1,6 +1,7 @@
 # Shared batches
 
 Active batches cannot share a trainer on overlapping times and common weekdays.
+They also check active individual schedules saved through Students & trainers.
 This applies to creation, edits, trainer changes and reactivation. Adjacent times
 (09:00–11:00 followed by 11:00–13:00) are allowed. Scheduling locks the trainer row
 before checking conflicts so concurrent saves cannot double-book that trainer.

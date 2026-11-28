@@ -6,6 +6,9 @@ import { allowed } from '../../middleware/access.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { fail, id, text, day, attachments } from './learning.validation.js';
 import {canUseMessages} from './learning.permissions.js';
+import { trainingSchedule, assertTrainerAvailable } from '../batches/trainer-schedule.js';
+import { findTrainer } from '../batches/batches.repository.js';
+import { batchTiming } from '../batches/batches.service.js';
 
 function messageAccess(user) {
     if(!canUseMessages(user))fail(403,'Messaging is available only to trainers and students.');
@@ -165,14 +168,18 @@ export async function assignTrainer(input) {
     if (!isAdmin(input.user))
         fail(403, 'Administrator access is required to assign trainers.');
     const enrolmentId = id(input.params.id), trainerId = id(input.body.trainer_id);
-    const batchTiming = input.body.batch_timing === undefined ? null : text(input.body.batch_timing, 'batch timing', 100, false);
-    const enrolment = await repository.findEnrolment(enrolmentId);
-    if (!enrolment)
-        fail(404, 'Enrolment not found.');
-    if (enrolment.batch_id) fail(409, 'Manage this enrolment trainer and timetable from Batches.');
-    if (!(await repository.findAssignableTrainer(trainerId)))
-        fail(400, 'Choose an active trainer.');
-    await transaction(async () => { (await repository.updateTrainer(trainerId, batchTiming, enrolmentId)); await recordAudit(input.user, 'Trainer assigned', 'enrolment', enrolmentId); });
+    await transaction(async () => {
+        if (!await findTrainer(trainerId, true)) fail(400, 'Choose an active trainer.');
+        const enrolment = await repository.findEnrolment(enrolmentId, true);
+        if (!enrolment) fail(404, 'Enrolment not found.');
+        if (!enrolment.active || enrolment.enrolment_status !== 'Active') fail(409, 'Only active student enrolments can have their trainer changed.');
+        if (enrolment.batch_id) fail(409, 'Manage this enrolment trainer and timetable from Batches.');
+        const schedule = trainingSchedule(input.body);
+        await assertTrainerAvailable(trainerId, schedule, 0, enrolmentId);
+        const result = await repository.updateTrainer(trainerId, batchTiming(schedule), schedule.class_days, schedule.start_time, schedule.end_time, enrolmentId);
+        if (!result.changes) fail(409, 'The enrolment changed. Refresh and try again.');
+        await recordAudit(input.user, 'Trainer assigned', 'enrolment', enrolmentId, { before: enrolment, after: { trainer_id: trainerId, ...schedule } });
+    });
     return { ok: true };
 }
 export async function createTask(input) {
