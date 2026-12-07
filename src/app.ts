@@ -1,5 +1,6 @@
 import express from 'express';
 import helmet from 'helmet';
+import { frontendCors } from './middleware/cors.js';
 import { enforceOrigin } from './middleware/origin.js';
 import { authenticate } from './middleware/authenticate.js';
 import { enforceAccess } from './middleware/access.js';
@@ -26,6 +27,7 @@ export const app = express();
 app.disable('x-powered-by');
 if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: { directives: { 'script-src': ["'self'"], 'style-src': ["'self'"], 'img-src': ["'self'", 'data:'] } } }));
+app.use('/api', frontendCors);
 app.use('/api/learning/tasks', express.json({ limit: '15mb' }));
 app.use('/api/learning/messages', express.json({ limit: '15mb' }));
 app.use('/api/placements', express.json({ limit: '8mb' }));

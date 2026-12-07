@@ -48,6 +48,7 @@ test('new plans suggest the selected course weeks without replacing saved batch 
   reset(); batch.course_duration = '8 weeks';
   let result = await service.detail(input({}, admin));
   assert.equal(result.suggested_weeks, 8);
+  assert.ok(result.plan);
   assert.equal(result.plan.planned_weeks, 12);
   assert.equal(reads.find(row => row.sql === 'SELECT duration FROM courses WHERE id=?')?.values[0], 1);
   for (const duration of ['3 months', '40 hours', '', '0 weeks', '53 weeks', '8-12 weeks']) {
