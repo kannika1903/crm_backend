@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { notifyFeeClearance } from '../placements/fee-clearance.js';
+import * as placements from '../placements/placements.repository.js';
 import * as repository from './payments.repository.js';
 
 import { transaction } from '../../database/db.js';
@@ -22,6 +24,13 @@ export async function recordPayment(input) {
         if (amount > enrolment.total_fee - enrolment.paid)
             fail(400, 'Amount exceeds the outstanding balance.');
         const p = (await repository.insertPayment(id, amount, method, reference, input.user.id));
+        if (Number(enrolment.total_fee) - Number(enrolment.paid) > 0 && amount === Number(enrolment.total_fee) - Number(enrolment.paid)) {
+            const profile = await placements.profile(id);
+            if (profile?.readiness === 'Ready for placement') {
+                const detail = await placements.enrolment(id);
+                if (detail) await notifyFeeClearance(detail.student_id, id, detail.course);
+            }
+        }
         await audit(input.user, 'Payment recorded', 'payment', Number(p.id));
     });
     return { ok: true };

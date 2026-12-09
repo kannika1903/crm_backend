@@ -17,6 +17,7 @@ const writes: Array<{ sql: string; values: unknown[] }> = [];
 const reads: Array<{ sql: string; values: unknown[] }> = [];
 mock.method(db, 'get', async (sql: string, ...values: unknown[]) => {
   reads.push({ sql, values });
+  if (sql.startsWith('SELECT total_fee')) return { total_fee: 45000, paid: 45000 };
   if (sql.includes('FROM enrolments e JOIN courses c')) return { ...enrol };
   if (sql.startsWith('SELECT resume_name name')) return profile?.resume_name ? { name: profile.resume_name, content: Buffer.from('%PDF-1.4\nResume') } : undefined;
   if (sql.includes('FROM placement_profiles WHERE')) return profile ? { ...profile } : undefined;
@@ -88,6 +89,7 @@ test('readiness requires a submitted complete profile and passed mock interview;
   reset();
   await assert.rejects(() => service.saveReview(input(trainer, reviewBody)), /Only placement staff/);
   await assert.rejects(() => service.saveReview(input(officer, { ...reviewBody, mock_result: 'Not conducted' })), /Ready requires/);
+  interviewRows = [{ status: 'Completed', result: 'Passed' }];
   profile!.readiness = 'Changes required';
   await assert.rejects(() => service.saveReview(input(officer, reviewBody)), /Ready requires/);
   profile!.readiness = 'Awaiting review';
@@ -135,6 +137,35 @@ test('placed course preparation is read only while profiles and resumes stay acc
   assert.equal((await service.downloadResume(input(student))).name, 'resume.pdf');
   // The lock belongs to the enrolment, not the student's entire account.
   enrol.placement = 'Training';
+  interviewRows = [{ status: 'Completed', result: 'Passed' }];
   await service.saveReview(input(officer, reviewBody));
   assert.ok(writes.some(write => write.sql.includes('UPDATE placement_profiles SET readiness=')));
+});
+
+test('manual Passed cannot approve readiness without a recorded interview; early reviews remain available', async () => {
+  for (const actor of [admin, officer]) {
+    reset();
+    await assert.rejects(() => service.saveReview(input(actor, reviewBody)), /Ready requires/);
+    assert.equal(writes.length, 0);
+    await service.saveReview(input(actor, { ...reviewBody, readiness: 'Not ready' }));
+    const review = writes.find(write => write.sql.includes('UPDATE placement_profiles SET readiness='));
+    assert.equal(review?.values[1], 'Not conducted');
+    assert.equal(review?.values[2], '');
+  }
+});
+
+test('latest scheduled, no-show, cancelled or failed mock blocks approval even after an older pass', async () => {
+  for (const latest of [{ status: 'Scheduled' }, { status: 'No-show' }, { status: 'Cancelled' }, { status: 'Completed', result: 'Needs practice' }]) {
+    reset(); interviewRows = [latest, { status: 'Completed', result: 'Passed' }];
+    await assert.rejects(() => service.saveReview(input(officer, reviewBody)), /Ready requires/);
+    assert.equal(writes.length, 0);
+  }
+});
+
+test('profile summary ignores legacy manual mock results without an interview record', async () => {
+  reset();
+  Object.assign(profile!, { mock_result: 'Passed', mock_link: 'https://meet.google.com/manual' });
+  const result = await service.getProfile(input(officer));
+  assert.equal(result.profile.mock_result, 'Not conducted');
+  assert.equal(result.profile.mock_link, '');
 });

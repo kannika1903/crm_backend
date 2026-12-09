@@ -9,11 +9,13 @@ const officer = { id: 1, role: 'admin', access_profile: 'placement' };
 const student = { id: 80, role: 'student', access_profile: 'student' };
 let job = { id: 3, company: 'ABC', title: 'Python developer', status: 'Open', deadline: '2099-12-01', revision: 1 };
 let application = { id: 9, status: 'Applied', student_id: 80, enrolment_id: 7, revision: 1, created_at: '2026-01-01T00:00:00Z' };
+let paid = 45000;
 let readiness = 'Ready for placement', duplicate = false, active = true, mockResult = 'Passed', placed = false;
 const writes: Array<{ sql: string; values: unknown[] }> = [];
 const reads: Array<{ sql: string; values: unknown[] }> = [];
 mock.method(db, 'get', async (sql: string, ...values: unknown[]) => {
   reads.push({ sql, values });
+  if (sql.startsWith('SELECT total_fee')) return { total_fee: 45000, paid };
   if (sql.startsWith('SELECT * FROM placement_jobs')) return { ...job };
   if (sql.startsWith('SELECT * FROM placement_applications')) return { ...application };
   if (sql.includes('FROM enrolments e JOIN courses')) return { id: 7, student_id: 80, student: 'Swathi', progress: 100, student_active: 1, enrolment_status: active ? 'Active' : 'Transferred', placement: placed ? 'Placed' : 'Training' };
@@ -28,7 +30,7 @@ after(async () => { mock.restoreAll(); await db.disconnect(); });
 function reset() {
   job = { id: 3, company: 'ABC', title: 'Python developer', status: 'Open', deadline: '2099-12-01', revision: 1 };
   application = { id: 9, status: 'Applied', student_id: 80, enrolment_id: 7, revision: 1, created_at: '2026-01-01T00:00:00Z' };
-  readiness = 'Ready for placement'; duplicate = false; active = true; mockResult = 'Passed'; placed = false; writes.length = 0; reads.length = 0;
+  paid = 45000; readiness = 'Ready for placement'; duplicate = false; active = true; mockResult = 'Passed'; placed = false; writes.length = 0; reads.length = 0;
 }
 const input = (body = {}) => ({ user: officer, body: { job_id: 3, enrolment_id: 7, consent: 'yes', consent_notes: 'Student agreed by phone', notes: 'Resume submitted with permission', ...body } });
 test('jobs and application changes are staff-only; student reads are scoped to their own records', async () => {
@@ -46,7 +48,7 @@ test('closed jobs, expired deadlines, missing agreement, stale readiness and dup
   job.status = 'Closed'; await assert.rejects(() => service.createApplication(input()), /closed/);
   job.status = 'Open'; job.deadline = '2020-01-01'; await assert.rejects(() => service.createApplication(input()), /deadline/);
   job.deadline = '2099-12-01'; readiness = 'Not ready'; await assert.rejects(() => service.createApplication(input()), /approved placement/);
-  readiness = 'Ready for placement'; mockResult = 'Needs practice'; await assert.rejects(() => service.createApplication(input()), /approved placement/);
+  paid = 45000; readiness = 'Ready for placement'; mockResult = 'Needs practice'; await assert.rejects(() => service.createApplication(input()), /approved placement/);
   mockResult = 'Passed'; duplicate = true; await assert.rejects(() => service.createApplication(input()), /already has/);
   assert.equal(writes.length, 0);
 });
@@ -86,3 +88,15 @@ test('placed enrolments are excluded from candidates and cannot start another ap
   await assert.rejects(() => service.createApplication(input()), /Placement is complete/);
   assert.equal(writes.length, 0);
 });
+
+ test('outstanding course fees block company applications and interviews, but permit rejection updates', async () => {
+  reset(); paid = 30000;
+  await assert.rejects(() => service.createApplication(input()), /15,000/);
+  assert.equal(writes.length, 0);
+  application.status = 'Shortlisted';
+  await assert.rejects(() => service.updateApplication({user:officer,params:{applicationId:'9'},body:{status:'Interview scheduled',notes:'Interview arranged',revision:1}}), /Full payment/);
+  assert.equal(writes.length, 0);
+  await service.updateApplication({user:officer,params:{applicationId:'9'},body:{status:'Rejected',notes:'Employer declined',revision:1}});
+  reset();
+  await service.createApplication(input());
+ });

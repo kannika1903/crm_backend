@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { requireFeeClearance } from './fee-clearance.js';
 import { requireOpenPlacement } from './placements.validation.js';
 import { db, transaction } from '../../database/db.js';
 import { allowed } from '../../middleware/access.js';
@@ -98,6 +99,7 @@ export async function createApplication(input) {
         const enrolment = await repository.enrolment(enrolmentId, true);
         if (!enrolment || enrolment.enrolment_status !== 'Active' || enrolment.student_active !== 1) fail(409, 'Select an active student enrolment.');
         requireOpenPlacement(enrolment);
+        await requireFeeClearance(enrolmentId);
         const profile = await repository.profile(enrolmentId);
         const latest = (await repository.interviews(enrolmentId))[0];
         const mock = latest ? (latest.status === 'Completed' ? latest.result : 'Not conducted') : profile?.mock_result;
@@ -126,6 +128,12 @@ export async function updateApplication(input) {
         if (!applicationTransitions[row.status]?.includes(status)) fail(409, 'This status transition is not permitted. Refresh the application.');
         if (joinedOn && joinedOn < new Date(row.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) fail(400, 'Joining cannot be before the application date.');
         if (status === 'Joined' && input.body.joining_confirmed !== 'yes') fail(400, 'Confirm that the student has actually joined the company.');
+        if (status === 'Interview scheduled') {
+            const enrolment = await repository.enrolment(row.enrolment_id, true);
+            if (!enrolment || enrolment.enrolment_status !== 'Active' || enrolment.student_active !== 1) fail(409, 'Select an active student enrolment.');
+            requireOpenPlacement(enrolment);
+            await requireFeeClearance(row.enrolment_id);
+        }
         if (status === 'Joined') {
             const enrolment = await repository.enrolment(row.enrolment_id, true);
             if (!enrolment || enrolment.enrolment_status !== 'Active' || enrolment.student_active !== 1) fail(409, 'Confirm joining against an active student enrolment.');
