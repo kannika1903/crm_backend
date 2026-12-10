@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { feeClearance, notifyFeeClearance } from './fee-clearance.js';
+import { feeClearance, notifyFeeClearance, requireCompletionPayment } from './fee-clearance.js';
 import { requireOpenPlacement } from './placements.validation.js';
 import * as repository from './placements.repository.js';
 import { transaction } from '../../database/db.js';
@@ -85,6 +85,7 @@ export async function saveTraining(input) {
     const confirm = choice(input.body.confirmed, ['yes', 'no'], 'training confirmation') === 'yes';
     return editable(input, 'Placement training results updated', async (enrolment) => {
         if (confirm && (enrolment.progress < 100 || project !== 'Approved' || result !== 'Passed' || score === null)) fail(400, 'Confirm only after 100% course progress, approved project and a passed assessment with a score.');
+        if (confirm) await requireCompletionPayment(enrolment.id);
         await repository.saveTraining(enrolment.id, project, result, score, notes, confirm ? input.user.id : null);
         await repository.notifyUser(enrolment.student_id, enrolment.id, `Training results updated for ${enrolment.course}. ${confirm ? 'You can submit your placement profile.' : 'Check trainer feedback before submitting.'}`);
     });

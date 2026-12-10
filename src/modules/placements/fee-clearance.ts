@@ -15,6 +15,12 @@ export async function requireFeeClearance(id: number) {
     if (!fee.cleared) fail(409, `Course fee balance ₹${fee.balance.toLocaleString('en-IN')}. Full payment is required before company applications and interviews.`);
 }
 
+export async function requireCompletionPayment(id: number) {
+    const fee = await feeClearance(id);
+    // Trainers need the completion decision, not access to the financial ledger.
+    if (!fee.cleared) fail(409, 'Full payment for this course is required before saving 100% progress or confirming training completion. Contact the administrator to verify fee clearance.');
+}
+
 export async function notifyFeeClearance(studentId: number, id: number, course: string) {
     const fee = await feeClearance(id);
     const message = fee.cleared

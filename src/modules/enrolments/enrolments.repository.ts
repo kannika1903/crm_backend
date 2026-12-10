@@ -23,3 +23,8 @@ export function findEnrolment(...values: unknown[]) {
 export function updateCourseProgress(...values: unknown[]) {
     return db.execute("UPDATE enrolments SET progress=? WHERE id=? AND trainer_id=? AND enrolment_status='Active'", ...values);
 }
+
+export function lockAssignedEnrolment(id: number, trainerId: number) {
+    return db.get(`SELECT e.* FROM enrolments e JOIN users s ON s.id=e.student_id
+      WHERE e.id=? AND e.trainer_id=? AND e.enrolment_status='Active' AND s.active=1 AND s.role='student' FOR UPDATE OF e`, id, trainerId);
+}

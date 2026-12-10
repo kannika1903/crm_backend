@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { requireCompletionPayment } from '../placements/fee-clearance.js';
 import * as repository from './learning.repository.js';
 import { randomUUID } from 'node:crypto';
 import { transaction } from '../../database/db.js';
@@ -158,6 +159,7 @@ export async function updateStudentProgress(input) {
     await transaction(async()=>{
         const before=await repository.findAssignedEnrolment(enrolmentId,input.user.id);
         if(!before)fail(404,'Assigned enrolment not found.');
+        if(progress===100)await requireCompletionPayment(enrolmentId);
         const rows=await repository.updateAssignedProgress(progress,enrolmentId,input.user.id);
         if(!rows.length)fail(404,'Assigned enrolment not found.');
         await recordAudit(input.user,'Learning progress updated','enrolment',enrolmentId,{before});

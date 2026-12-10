@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { requireCompletionPayment } from '../placements/fee-clearance.js';
 import * as repository from './enrolments.repository.js';
 import { initialPayment, saveInitialPayment } from '../payments/initial-payment.js';
 
@@ -45,14 +46,14 @@ export async function updateEnrolment(input) {
     if (input.user.access_profile !== 'trainer')
         fail(403, 'Only the assigned trainer can update course progress.');
     const id = integer(input.params.id, 'Enrolment');
-    const before = (await repository.findEnrolment(id));
-    if (!before || before.trainer_id !== input.user.id)
-        fail(404, 'Assigned enrolment not found.');
     if (!input.body || Array.isArray(input.body) || Object.keys(input.body).some(key => key !== 'progress') ||
         !['number', 'string'].includes(typeof input.body.progress) || String(input.body.progress).trim() === '')
         fail(400, 'Provide only course completion progress.');
     const progress = integer(input.body.progress, 'Progress', 0, 100);
     await transaction(async () => {
+        const before = await repository.lockAssignedEnrolment(id, input.user.id);
+        if (!before) fail(404, 'Assigned enrolment not found.');
+        if (progress === 100) await requireCompletionPayment(id);
         const result = await repository.updateCourseProgress(progress, id, input.user.id);
         if (!result.changes) fail(409, 'Trainer assignment changed. Refresh and try again.');
         await audit(input.user, 'Course progress updated', 'enrolment', id, { before });
